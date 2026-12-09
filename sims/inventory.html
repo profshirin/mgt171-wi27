@@ -11,8 +11,6 @@
 const DAYS=360, HRATE=.30, MAXTRIALS=3;
 function skus(rng){return [
   {id:"ibu",name:"Ibuprofen 24ct",d:Math.round(rng.uniform(36,44)),sd:Math.round(rng.uniform(10,14)),L:4,Lsd:0,c:3,S:25,p:6},
-  {id:"alg",name:"Allergy relief",d:Math.round(rng.uniform(13,17)),sd:Math.round(rng.uniform(7,9)),L:7,Lsd:1.41,Ltype:"uniform 5 to 9 days",c:8,S:30,p:14},
-  {id:"cold",name:"Cold medicine",d:Math.round(rng.uniform(22,28)),sd:Math.round(rng.uniform(9,11)),L:3,Lsd:0,c:6,S:20,p:10},
   {id:"sun",name:"Sunscreen SPF 50",d:Math.round(rng.uniform(27,33)),sd:Math.round(rng.uniform(13,16)),L:7,Lsd:2,Ltype:"normal, mean 7, sd 2",c:5,S:40,p:9}];}
 function draws(seed,sk){const r=Core.RNG(seed+sk.id);const dem=[],lt=[];
   for(let i=0;i<DAYS;i++)dem.push(Math.max(0,Math.round(r.normal(sk.d,sk.sd))));
@@ -60,20 +58,20 @@ let G={trials:0,pol:{},pts:{}};
   log("scenario",{skus:G.sk,nv:{mu:G.mu,sd:G.sd}});
   briefing();
 })();
-function steps(on){const L=["Briefing","Checkpoint","Part A policies","Part B newsvendor","Part B contracts","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function steps(on){const L=["Briefing","Checkpoint","Part A policies","Part B newsvendor","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function skuTable(){return `<table class="t"><tr><th>Product</th><th>Daily demand mean</th><th>Daily sd</th><th>Lead time (days)</th><th>Unit cost</th><th>Order cost</th><th>Lost sale cost</th></tr>
   ${G.sk.map(s=>`<tr><td>${s.name}</td><td>${s.d}</td><td>${s.sd}</td><td>${s.Lsd?s.Ltype:s.L}</td><td>${fm.$(s.c)}</td><td>${fm.$(s.S)}</td><td>${fm.$(s.p)}</td></tr>`).join("")}</table>`;}
 function briefing(){
-  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Campus Pharmacy and Sun God</h1><p>Part A: you set the reorder policy for four products at the campus pharmacy for one year (360 days) of random demand and, for some products, random lead times. Customers who find an empty shelf leave. Part B: you buy T-shirts for the Sun God Festival, a one time sale, and choose a supply contract.</p></div>
-  <div class="card"><h2>Part A products</h2>${skuTable()}<p class="small muted">Holding cost is ${HRATE*100}% of unit cost per year (360 days). You can use continuous review (order Q when inventory position falls to R) or periodic review (every P days order up to T). You get ${MAXTRIALS} practice runs on a practice year before the graded year.</p></div>
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Campus Pharmacy and Sun God</h1><p>Part A: you set the reorder quantity Q and reorder point R for two products at the campus pharmacy for one year (360 days) of random demand. Sunscreen also has a random lead time. Customers who find an empty shelf leave. Part B: you buy T-shirts for the Sun God Festival, a one time sale.</p></div>
+  <div class="card"><h2>Part A products</h2>${skuTable()}<p class="small muted">Holding cost is ${HRATE*100}% of unit cost per year (360 days). You use continuous review: when inventory on hand plus on order falls to R, you order Q. You get ${MAXTRIALS} practice runs on a practice year before the graded year.</p></div>
   <div class="card" style="margin-top:16px"><h2>Tips</h2><ul><li>Safety stock protects you only during the lead time. More uncertain demand or lead time needs more of it.</li><li>The cost of a lost sale tells you how much service is worth buying. Expensive stockouts justify a higher z.</li><li>For a one time order, the critical ratio tells you where to aim.</li></ul>
-  <p><b>Performance</b> is your pharmacy year cost compared with a no safety stock plan and the best fixed policy in hindsight, plus your festival and contract choices.</p></div>
+  <p><b>Performance</b> is your pharmacy year cost compared with a no safety stock plan and the best policy in hindsight, plus your festival order.</p></div>
   ${Core.gradingBox()}
   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Start</button></div>`;
   $("#go").onclick=checkpoint;
 }
 function checkpoint(){
-  const ib=G.sk[0],sn=G.sk[3];
+  const ib=G.sk[0],sn=G.sk[1];
   $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint (graded, 12 points)</h2>${skuTable()}
   <div class="q"><div class="qt">1. ${ib.name}: what is the EOQ? (360 days a year)</div><input type="number" step="0.1" id="c1">${Core.hint("EOQ = √(2DS ÷ H). D = daily demand × 360. H = unit cost × 30% per year.")}</div>
   <div class="q"><div class="qt">2. ${ib.name}: what reorder point R gives a 95% cycle service level? (z = 1.645)</div><input type="number" step="0.1" id="c2">${Core.hint("R = d × L + z × σ<sub>L</sub>, where σ<sub>L</sub> = σ<sub>d</sub> × √L when the lead time is fixed.")}</div>
@@ -87,9 +85,9 @@ function checkpoint(){
 }
 function partA(){
   $("#app").innerHTML=steps(2)+`<div class="card">${skuTable()}
-   ${Core.hint("Continuous review: Q near the EOQ, R = d × L + z × σ<sub>L</sub>. Periodic review: P near EOQ ÷ daily demand, T = d × (P + L) + z × σ<sub>d</sub> × √(P + L). Products with costly lost sales deserve a higher z. Use your practice runs to tune.")}</div>
+   ${Core.hint("Start with Q near the EOQ and R = d × L + z × σ<sub>L</sub>. Products with costly lost sales deserve a higher z. Use your practice runs to tune.")}</div>
   <div class="grid g2" style="margin-top:16px">${G.sk.map(s=>`<div class="card gold"><h3>${s.name}</h3>
-    <div class="grid g3"><div><label>System</label><select data-k="${s.id}.type"><option value="Q">Continuous (Q, R)</option><option value="P">Periodic (P, T)</option></select></div>
+    <div class="grid g3"><div><label>System</label><p style="margin:8px 0;font-weight:600">Continuous review (Q, R)</p></div>
     <div class="qf_${s.id}"><label>Q</label><input type="number" data-k="${s.id}.Q"></div><div class="qf_${s.id}"><label>R</label><input type="number" data-k="${s.id}.R"></div>
     <div class="pf_${s.id} hidden"><label>P (days)</label><input type="number" data-k="${s.id}.P"></div><div class="pf_${s.id} hidden"><label>T</label><input type="number" data-k="${s.id}.T"></div></div>
     <div id="res_${s.id}" class="small" style="margin-top:8px"></div><canvas class="chart" id="cv_${s.id}" style="height:150px"></canvas></div>`).join("")}</div>
@@ -100,7 +98,7 @@ function partA(){
   sync();
   const read=()=>{const out={};for(const s of G.sk){const P=G.pol[s.id];if(P.type==="Q"){const Q=+P.Q,R=+P.R;if(!(Q>0)||P.R===""||R<0)return null;out[s.id]={type:"Q",Q,R};}else{const p=Math.round(+P.P),T=+P.T;if(!(p>=1)||!(T>0))return null;out[s.id]={type:"P",P:p,T};}}return out;};
   const show=(res,label)=>{G.sk.forEach(s=>{const r=res[s.id];$("#res_"+s.id).innerHTML=`<b>${label}</b> · total ${fm.$(r.total)} (hold ${fm.$(r.cost.hold)}, order ${fm.$(r.cost.order)}, lost sales ${fm.$(r.cost.short)}) · ${r.orders} orders · fill rate ${fm.pct(r.fill)} · cycle service ${fm.pct(r.csl)}`;
-    const tip=r.cost.short>2*r.cost.hold?"Lost sales cost far more than holding. Raise R (or T) to carry more safety stock.":r.cost.hold>3*r.cost.short&&r.fill>.98?"You almost never run out but pay a lot to hold stock. Try a lower R (or T).":r.cost.order>2*r.cost.hold?"Ordering costs dominate. Try a larger Q (or longer P).":"";
+    const tip=r.cost.short>2*r.cost.hold?"Lost sales cost far more than holding. Raise R to carry more safety stock.":r.cost.hold>3*r.cost.short&&r.fill>.98?"You almost never run out but pay a lot to hold stock. Try a lower R.":r.cost.order>2*r.cost.hold?"Ordering costs dominate. Try a larger Q.":"";
     if(tip)$("#res_"+s.id).insertAdjacentHTML("beforeend",Core.hint(tip));
     chart($("#cv_"+s.id),{series:[{data:r.trace,width:1.2}],ymin:0});});};
   $("#trial").onclick=()=>{const pol=read();if(!pol){toast("Fill in every policy.");return;}if(G.trials>=MAXTRIALS)return;G.trials++;
@@ -133,7 +131,7 @@ function partB1(){
     const r=Core.RNG(G.seed+"|fest");const reals=[];for(let i=0;i<1000;i++){const D=Math.max(0,Math.round(r.normal(G.mu,G.sd)));const s=Math.min(D,Q);reals.push(NV.p*s+NV.s*(Q-s)-NV.w*Q);}
     G.pts.B1=pts;G.B1={cr:+$("#n1").value,Q,correct:{cr,Q:Qs},expProfit:mine,bestExp:best};log("newsvendor",{...G.B1,pts,max:8},"B1");
     modal(`<h2>Order placed · ${pts} of 8</h2><p class="small">Critical ratio = (p − w) / (p − s) = ${cr.toFixed(3)} → z = ${z.toFixed(3)} → Q* = ${fm.n(Qs)}.</p>
-     <p>Expected profit with your order: <b>${fm.$(mine)}</b> (best possible ${fm.$(best)}).</p><p class="small">Across 1,000 simulated festivals your profit ranged from ${fm.$(Math.min(...reals))} to ${fm.$(Math.max(...reals))}. One festival is luck. The expected value is the decision.</p>`).then(partB2);};
+     <p>Expected profit with your order: <b>${fm.$(mine)}</b> (best possible ${fm.$(best)}).</p><p class="small">Across 1,000 simulated festivals your profit ranged from ${fm.$(Math.min(...reals))} to ${fm.$(Math.max(...reals))}. One festival is luck. The expected value is the decision.</p>`).then(debrief);};
 }
 function partB2(){
   const C=contracts();
@@ -158,15 +156,15 @@ function partB2(){
      <p class="small">Your choice: ${C[k].name}, Q = ${fm.n(Q)} → your profit ${fm.$(mine.ret)}, chain ${fm.$(mine.chain)}.<br>Coordinating buyback: (p − w)/(p − b) = (p − c)/(p − s) → b = ${bStar.toFixed(2)}.</p>`).then(debrief);};
 }
 function debrief(){
-  $("#app").innerHTML=steps(5)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Checkpoint</div><div class="v">${G.pts.check} / 12</div></div>
+  $("#app").innerHTML=steps(4)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Checkpoint</div><div class="v">${G.pts.check} / 12</div></div>
    <div class="kpi blue"><div class="l">Pharmacy year cost</div><div class="v">${fm.$(G.A.me)}</div></div><div class="kpi"><div class="l">Best in hindsight</div><div class="v">${fm.$(G.A.bench)}</div></div>
-   <div class="kpi gold"><div class="l">Festival and contracts</div><div class="v">${G.pts.B1+G.pts.B2+G.pts.B3} / 24</div></div></div>
+   <div class="kpi gold"><div class="l">Festival order</div><div class="v">${G.pts.B1} / 8</div></div></div>
    <div id="qz"></div>`;
   Core.quiz($("#qz"),[
     {q:"Sunscreen lead time becomes less predictable while daily demand stays the same. What should happen to safety stock?",o:["It should fall","It should rise, because σ of lead time demand grows","It stays the same, since only demand matters","It should be zero with periodic review"],a:1,why:"σ_L = √(Lσd² + d²σLT²). More lead time variation means more uncertainty to cover."},
-    {q:"Compared with continuous review at the same service level, periodic review usually needs…",o:["less safety stock, because orders are regular","more safety stock, because it must cover the review period plus the lead time","no safety stock","the same safety stock"],a:1,why:"Periodic review is exposed to uncertainty over P + L, not just L."},
-    {q:"Why does a plain wholesale price contract leave money on the table?",o:["The supplier earns too little per shirt","The retailer bears all the leftover risk, so it orders less than the chain's best quantity","Retailers always order too much","Salvage value is too high"],a:1,why:"Double marginalization. Buyback and revenue sharing share the risk so the retailer orders closer to the chain optimum."}],
-    (qf)=>Core.finishGraded({perf:(36*(G.fracA||0)+(G.qP||0)+(G.pts.B2||0))/(36+5+8),check:((G.pts.check||0)+(G.crP||0)+(G.pts.B3||0))/(12+3+8),quiz:qf},
+    {q:"A lost sale of a product costs far more than holding one extra unit for a year. What service level should you aim for?",o:["A low one, around 50%","A high one, so a larger z and more safety stock","Exactly 95% for every product","It does not matter"],a:1,why:"When stockouts are expensive, extra safety stock pays for itself."},
+    {q:"Festival shirts cost $8, sell for $25 and leftovers sell for $2. Compared with average demand, how many should you order?",o:["Fewer than average demand","Exactly average demand","More than average demand, since the critical ratio (17 ÷ 23 ≈ 0.74) is above 0.5","Zero"],a:2,why:"Running short costs $17 a shirt, a leftover costs $6, so you aim above the mean."}],
+    (qf)=>Core.finishGraded({perf:(36*(G.fracA||0)+(G.qP||0))/(36+5),check:((G.pts.check||0)+(G.crP||0))/(12+3),quiz:qf},
       {partA:G.A,practiceRuns:G.trials,newsvendor:G.B1,contracts:G.B2}));
 }
 </script></body></html>

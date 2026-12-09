@@ -25,7 +25,7 @@ const SHOCKS={
 };
 function scenario(rng){
   const tot=[30,45,65,85,95,95,85,70].map(x=>x*1400*rng.uniform(.93,1.07));
-  const keys=rng.shuffle(Object.keys(SHOCKS)).slice(0,3), qs=rng.shuffle([3,4,5,6,7]).slice(0,3).sort((a,b)=>a-b);
+  const keys=rng.shuffle(Object.keys(SHOCKS)).slice(0,2), qs=rng.shuffle([3,4,5,6]).slice(0,2).sort((a,b)=>a-b);
   const shocks={};keys.forEach((k,i)=>shocks[qs[i]]=k);
   const rivals=[
     {name:"BudgetWear",price:rng.uniform(32,36),Q:4,F:2,D:5.5,drift:-.025,home:"value"},
@@ -128,6 +128,9 @@ function bestPolicy(sc){
 }
 function stayPolicy(sc){let st=initState();for(let q=1;q<=Q;q++)st=step(sc,st,{price:60,proc:"batch",loc:{SD:100,TJ:0,VN:0},qspend:100e3,capChange:0},q);return st.cum;}
 
+const MIXES=[["All San Diego",{SD:100,TJ:0,VN:0}],["Half San Diego, half Tijuana",{SD:50,TJ:50,VN:0}],["All Tijuana",{SD:0,TJ:100,VN:0}],["Half Tijuana, half Vietnam",{SD:0,TJ:50,VN:50}],["All Vietnam",{SD:0,TJ:0,VN:100}]];
+const CAPS=[-10000,-5000,0,5000,10000,20000],QSP=[[0,"None"],[100000,"Low ($100,000)"],[250000,"Medium ($250,000)"],[500000,"High ($500,000)"]];
+const mixIndex=l=>Math.max(0,MIXES.findIndex(m=>m[1].SD===l.SD&&m[1].TJ===l.TJ&&m[1].VN===l.VN));
 /* ================= UI ================= */
 const {F:fm,$,chart,log,modal,toast}=Core;
 let G={};
@@ -155,9 +158,9 @@ function briefing(){
   <div class="card gold"><h2>Your decisions</h2>
    <ul><li><b>Price</b> per unit, $20 to $140.</li>
    <li><b>Process</b>. Job shop, batch, assembly line or continuous flow. Moving one step costs ${fm.$(SWITCH)} to retool, two steps cost twice that.</li>
-   <li><b>Where you make it</b>. Any mix of San Diego, Tijuana and Vietnam that adds to 100%.</li>
+   <li><b>Where you make it</b>. Pick one of five production mixes across San Diego, Tijuana and Vietnam.</li>
    <li><b>Capacity change</b>. New capacity costs ${fm.$(CAPEX)} per unit of quarterly capacity and <b>arrives next quarter</b>. Cutting capacity returns 30% of that.</li>
-   <li><b>Quality investment</b>. Builds quality capability. It fades 15% each quarter, so you must keep investing.</li>
+   <li><b>Quality investment</b>. None, low, medium or high. It builds quality capability that fades 15% each quarter.</li>
    <li><b>Target order winner</b>. The one priority you are building around.</li></ul></div></div>
 
   <div class="card" style="margin-top:16px"><h2>Who buys and what they care about</h2>
@@ -237,10 +240,9 @@ function quarterView(){
   <div class="card gold"><h2>Your decisions</h2>
    <div class="grid g2"><div><label>Price per unit ($)</label><input type="number" id="price" min="20" max="140" step="1" value="${Math.round(prev.price)}"></div>
    <div><label>Process</label><select id="proc">${PORDER.map(k=>`<option value="${k}" ${k===prev.proc?"selected":""}>${PROC[k].name}</option>`).join("")}</select></div></div>
-   <label>Production mix (must total 100%)</label>
-   <div class="grid g3">${Object.keys(LOC).map(k=>`<div><label class="small">${LOC[k].name} %</label><input type="number" min="0" max="100" step="5" id="loc_${k}" value="${prev.loc[k]}"></div>`).join("")}</div>
-   <div class="grid g2"><div><label>Capacity change (units, minus to cut)</label><input type="number" id="capc" step="500" value="0"></div>
-   <div><label>Quality investment ($)</label><input type="number" id="qs" min="0" max="1500000" step="25000" value="${prev.qspend}"></div></div>
+   <label>Where you make it</label><select id="mix">${MIXES.map((m,i)=>`<option value="${i}" ${i===mixIndex(prev.loc)?"selected":""}>${m[0]}</option>`).join("")}</select>
+   <div class="grid g2"><div><label>Capacity change (arrives next quarter)</label><select id="capc">${CAPS.map(c=>`<option value="${c}" ${c===0?"selected":""}>${c>0?"Add "+fm.n(c):c<0?"Cut "+fm.n(-c):"No change"}</option>`).join("")}</select></div>
+   <div><label>Quality investment</label><select id="qs">${QSP.map(([v,l])=>`<option value="${v}" ${v===prev.qspend?"selected":""}>${l}</option>`).join("")}</select></div></div>
    <label>Target order winner</label><select id="tgt"><option value="">Choose</option><option value="cost">Low cost</option><option value="quality">Quality</option><option value="flex">Flexibility</option><option value="delivery">Fast delivery</option></select>
    <div id="preview" class="note" style="margin-top:10px"></div>
    ${quarterHints(q,st,e)}
@@ -256,7 +258,7 @@ function quarterView(){
   ${st.hist.length?`<div class="grid g2" style="margin-top:16px"><div class="card"><h3>Profit by quarter</h3><canvas class="chart" id="cP"></canvas></div>
    <div class="card"><h3>Your share by segment</h3><canvas class="chart" id="cS"></canvas><div class="legend" id="lS"></div></div></div>
    <div class="card" style="margin-top:16px"><h3>History</h3><div class="scroll">${histTable()}</div></div>`:""}`;
-  const rd=()=>({price:+$("#price").value,proc:$("#proc").value,loc:{SD:+$("#loc_SD").value,TJ:+$("#loc_TJ").value,VN:+$("#loc_VN").value},
+  const rd=()=>({price:+$("#price").value,proc:$("#proc").value,loc:{...MIXES[+$("#mix").value][1]},
     capChange:Math.round(+$("#capc").value||0),qspend:Math.max(0,+$("#qs").value||0),target:$("#tgt").value});
   const pv=()=>{const d=rd();const s=scores(st,d,e),u=unitCost(d,e,st.cap);const sw=SWITCH*Math.abs(PORDER.indexOf(d.proc)-PORDER.indexOf(st.proc));
     $("#preview").innerHTML=`Your scores this quarter · quality <b>${s.Q.toFixed(1)}</b> · flexibility <b>${s.F.toFixed(1)}</b> · delivery <b>${s.D.toFixed(1)}</b> (lead time ${s.lt.toFixed(1)} wk)<br>
@@ -264,8 +266,7 @@ function quarterView(){
   document.querySelectorAll("#app input,#app select").forEach(x=>x.addEventListener("input",pv));pv();
   if(st.hist.length)drawCharts();
   $("#commit").onclick=()=>{
-    const d=rd();const s=d.loc.SD+d.loc.TJ+d.loc.VN;
-    if(Math.abs(s-100)>.01||[d.loc.SD,d.loc.TJ,d.loc.VN].some(x=>x<0)){toast("Production mix must total 100%.");return;}
+    const d=rd();
     if(!(d.price>=20&&d.price<=140)){toast("Price must be between $20 and $140.");return;}
     if(d.capChange<-(st.cap-2000)){toast("You cannot cut below 2,000 units.");return;}
     if(!d.target){toast("Pick your target order winner.");return;}

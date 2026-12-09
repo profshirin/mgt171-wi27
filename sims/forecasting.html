@@ -9,7 +9,7 @@
 <script>
 "use strict";
 /* ================= MODEL ================= */
-const HIST=104, PLAY=30, CO=.40, CU=1.80;
+const HIST=104, PLAY=20, CO=.40, CU=1.80;
 // UCSD style calendar, one year = 52 weeks starting at fall week 1
 function calYear(){const c=[];const q=(n)=>{for(let w=1;w<=10;w++)c.push({type:"inst",wk:w,q:n});c.push({type:"finals",wk:11,q:n});};
   q("Fall");for(let i=0;i<3;i++)c.push({type:"break",wk:0,q:"Winter break"});q("Winter");c.push({type:"break",wk:0,q:"Spring break"});q("Spring");
@@ -18,7 +18,7 @@ const CAL=calYear();
 const TYPEF={inst:1,finals:1.28,break:.35,summer:.45};
 function weekFactor(c){if(c.type!=="inst")return TYPEF[c.type];return c.wk<=2?1.08:(c.wk===5||c.wk===6)?1.10:c.wk===10?1.05:1;}
 function scenario(rng){
-  const T=HIST+PLAY,sc={L0:rng.uniform(1900,2300),b:rng.uniform(5,9),g:rng.uniform(.010,.016),compAt:HIST+rng.int(11,17),comp:rng.uniform(.84,.88),w:[]};
+  const T=HIST+PLAY,sc={L0:rng.uniform(1900,2300),b:rng.uniform(5,9),g:rng.uniform(.010,.016),compAt:HIST+rng.int(7,11),comp:rng.uniform(.84,.88),w:[]};
   for(let t=0;t<T;t++){
     const c=CAL[t%52],season=Math.cos(2*Math.PI*((t%52)+3)/52);
     const temp=Math.round(66+7*season+rng.normal(0,2.5)),tempF=temp+Math.round(rng.normal(0,2));
@@ -46,9 +46,7 @@ function ols(hist){const X=hist.map(w=>feats(w)),y=hist.map(w=>w.A),p=X[0].lengt
 const METHODS={
   naive:{name:"Naive",params:{},f:(h)=>h[h.length-1].A},
   ma:{name:"Moving average",params:{n:4},f:(h,p)=>{const n=Math.max(1,Math.min(52,Math.round(p.n)));const s=h.slice(-n);return s.reduce((a,w)=>a+w.A,0)/s.length;}},
-  wma:{name:"Weighted MA (oldest to newest)",params:{w1:1,w2:2,w3:3},f:(h,p)=>{const w=[p.w1,p.w2,p.w3],s=h.slice(-3);const sw=w.reduce((a,b)=>a+b,0)||1;return s.reduce((a,x,i)=>a+x.A*w[i],0)/sw;}},
   ses:{name:"Exponential smoothing",params:{a:.3},f:(h,p)=>{let F=h[0].A;for(const w of h)F=F+p.a*(w.A-F);return F;}},
-  holt:{name:"Trend adjusted smoothing",params:{a:.3,b:.1},f:(h,p)=>{let L=h[0].A,T=0;for(let i=1;i<h.length;i++){const L0=L;L=p.a*h[i].A+(1-p.a)*(L+T);T=p.b*(L-L0)+(1-p.b)*T;}return L+T;}},
   seas:{name:"Seasonal index × smoothing",params:{a:.2},f:(h,p,nx)=>{const idx=catIndex(h);let F=h[0].A/idx[catKey(h[0].cal)];for(const w of h)F=F+p.a*(w.A/idx[catKey(w.cal)]-F);return F*(idx[catKey(nx.cal)]||1);}},
   reg:{name:"Causal regression (trend, temp, promo, calendar)",params:{},f:(h,p,nx)=>{const b=ols(h);if(!b)return h[h.length-1].A;return feats({...nx,temp:nx.tempF}).reduce((s,x,i)=>s+x*b[i],0);}}
 };
@@ -73,9 +71,9 @@ let G={rows:[],t:HIST,sel:"naive",params:{}};
   log("scenario",{L0:G.sc.L0,trend:G.sc.b,tempEffect:G.sc.g,competitorWeek:G.sc.compAt-HIST+1,competitorFactor:G.sc.comp});
   briefing();
 })();
-function steps(on){const L=["Briefing","Weeks 1 to 30","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function steps(on){const L=["Briefing","Weeks 1 to 20","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function briefing(){
-  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Price Center Coffee</h1><p>You plan weekly demand (cups) for the coffee cart at Price Center. You have two years of history. For the next 30 weeks, starting with fall quarter, you forecast each week, decide how many cups of beans to roast, and then see what really happened.</p></div>
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Price Center Coffee</h1><p>You plan weekly demand (cups) for the coffee cart at Price Center. You have two years of history. For the next 20 weeks, starting with fall quarter, you forecast each week, decide how many cups of beans to roast, and then see what really happened.</p></div>
   <div class="grid g2"><div class="card"><h2>What drives demand</h2><ul><li>The academic calendar · quarters, midterms, finals, breaks and summer.</li><li>Weather · the forecast high temperature for next week.</li><li>Promotions · you know a week ahead.</li><li>Long run growth. And maybe something you do not expect.</li></ul>
   <p class="small muted">Use the forecasting workbench to compare methods. You can override the number. Watch your tracking signal.</p></div>
   <div class="card gold"><h2>Each week</h2><ol><li>Compare methods in the workbench. Lower backtest MAD and bias near zero are good signs.</li><li>Enter your forecast. You can change the method's number if you know something it does not.</li>
@@ -87,8 +85,8 @@ function briefing(){
 }
 function week(){
   const sc=G.sc,t=G.t,nx=sc.w[t],h=sc.w.slice(0,t),wk=t-HIST+1;
-  if(wk===9&&!G.cpA)return checkpointA();
-  if(wk===21&&!G.cpB)return checkpointB();
+  if(wk===5&&!G.cpA)return checkpointA();
+  if(wk===13&&!G.cpB)return checkpointB();
   const c=nx.cal,label=c.type==="inst"?`${c.q} week ${c.wk}`:c.type==="finals"?`${c.q} finals week`:c.q;
   const S=G.rows.length?summarize(G.rows):null;
   $("#app").innerHTML=steps(1)+`<div class="row" style="justify-content:space-between"><h2 style="margin:0;color:var(--navy)">Week ${wk} of ${PLAY} <span class="pill gold">${label}</span></h2>
@@ -165,7 +163,7 @@ function debrief(){
    <div class="kpi"><div class="l">Naive MAPE / benchmark</div><div class="v">${fm.pct(naive.mape)} / ${fm.pct(bench.mape)}</div></div>
    <div class="kpi blue"><div class="l">Your cost vs benchmark</div><div class="v">${fm.$(me.cost)} / ${fm.$(bench.cost)}</div></div>
    <div class="kpi gold"><div class="l">Progress toward benchmark</div><div class="v">${fm.pct((fa+fc)/2,0)}</div></div></div>
-  <div class="card"><h3>Your 30 weeks</h3><canvas class="chart" id="ch"></canvas><div class="legend" id="lg"></div>
+  <div class="card"><h3>Your 20 weeks</h3><canvas class="chart" id="ch"></canvas><div class="legend" id="lg"></div>
    <p class="small">Something did change. A new coffee shop opened in week ${sc.compAt-HIST+1} and cut demand by about ${fm.pct(1-sc.comp,0)}.</p></div>
   <div id="qz" style="margin-top:16px"></div>`;
   chart($("#ch"),{series:[{name:"Actual",data:G.rows.map(r=>r.A)},{name:"Your forecast",data:G.rows.map(r=>r.F),color:"#C69214",points:true},{name:"Roasted",data:G.rows.map(r=>r.Q),color:"#00629B",dash:[4,3]}],x:G.rows.map((r,i)=>i+1),legendEl:$("#lg"),vlines:[{x:sc.compAt-HIST+1,label:"new competitor",color:"#c62828"}]});

@@ -16,7 +16,7 @@
 <script>
 "use strict";
 /* ================= MODEL ================= */
-const ROLES=["Retailer","Wholesaler","Distributor","Factory"], WEEKS=36, HOLD=.5, BACK=1, SDES=12;
+const ROLES=["Retailer","Wholesaler","Distributor","Factory"], WEEKS=26, HOLD=.5, BACK=1, SDES=12;
 function scenario(rng){
   const mk=()=>{const step=rng.int(4,6),hi=rng.pick([8,8,9]);const d=[];for(let t=0;t<WEEKS;t++){let v=t<step?4:hi;if(t>=14)v+=rng.pick([-1,0,0,0,1]);d.push(Math.max(0,v));}return d;};
   return {role:rng.int(0,3),d1:mk(),d2:mk()};

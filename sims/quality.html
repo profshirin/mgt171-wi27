@@ -9,7 +9,7 @@
 <script>
 "use strict";
 /* ================= MODEL ================= */
-const N=5,A2=.577,D3=0,D4=2.114,d2=2.326,MU=500,SIG=1.2,LSL=496,USL=504,P2=120,BOTTLES=10000,DEFECT=1,INVEST=500,ADJ=100;
+const N=5,A2=.577,D3=0,D4=2.114,d2=2.326,MU=500,SIG=1.2,LSL=496,USL=504,P2=80,BOTTLES=10000,DEFECT=1,INVEST=500,ADJ=100;
 const RULES={r1:"1 point beyond a control limit",r2:"2 of 3 in a row beyond 2 sigma, same side",r3:"4 of 5 in a row beyond 1 sigma, same side",r4:"8 in a row on one side of the center line",r5:"6 in a row steadily rising or falling",rR:"R chart point above its upper limit"};
 function scenario(rng){
   const sc={};
@@ -21,10 +21,9 @@ function scenario(rng){
     sc.p1.push(x.map(v=>+v.toFixed(2)));}
   sc.bad=bad.sort((a,b)=>a-b);
   // phase II hidden events
-  sc.ev=[{type:"shift",start:rng.int(14,28),mag:rng.uniform(1.5,1.9)},
-         {type:"spread",start:rng.int(42,56),mult:rng.uniform(1.7,2.0)},
-         {type:"drift",start:rng.int(70,82),rate:rng.uniform(.07,.10)},
-         {type:"shift",start:rng.int(98,108),mag:-rng.uniform(1.0,1.2)}];
+  sc.ev=[{type:"shift",start:rng.int(12,20),mag:rng.uniform(1.7,2.0)},
+         {type:"spread",start:rng.int(32,40),mult:rng.uniform(1.8,2.1)},
+         {type:"drift",start:rng.int(52,58),rate:rng.uniform(.09,.12)}];
   sc.z=[];for(let t=0;t<P2;t++){const r=[];for(let j=0;j<N;j++)r.push(rng.normal());sc.z.push(r);}
   // phase III p chart
   sc.pn=[];const pbar=rng.uniform(.03,.045),badp=rng.int(5,18);
@@ -75,10 +74,10 @@ let G={pts:{},running:false};
   log("scenario",{bad:G.sc.bad,events:G.sc.ev,badp:G.sc.badp});
   briefing();
 })();
-function steps(on){const L=["Briefing","Phase I limits","Phase II live line","Phase III capability and p chart","Results and quiz"];
+function steps(on){const L=["Briefing","Phase I limits","Phase II live line","Phase III capability","Results and quiz"];
   return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function briefing(){
-  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Geisel Bottling</h1><p>A new line fills 500 ml bottles of Triton Spring Water. Specs are ${LSL} to ${USL} ml. Every 15 minutes you pull ${N} bottles. You will build control charts from startup data, run the live line for ${P2} periods, then judge capability and a label defect process.</p></div>
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Geisel Bottling</h1><p>A new line fills 500 ml bottles of Triton Spring Water. Specs are ${LSL} to ${USL} ml. Every 15 minutes you pull ${N} bottles. You will set control limits from startup data, run the live line for ${P2} periods, then check whether the process is capable.</p></div>
   <div class="grid g2"><div class="card"><h2>Costs on the live line</h2><ul>
    <li>Each period fills ${fm.n(BOTTLES)} bottles. Every bottle outside spec costs ${fm.$(DEFECT)} to rework.</li>
    <li><b>Investigate</b> · stop and search for an assignable cause. Costs ${fm.$(INVEST)}. If a cause exists it is found and removed. If not, it was a false alarm.</li>
@@ -93,40 +92,32 @@ function briefing(){
   $("#go").onclick=phase1;
 }
 function phase1(){
-  const P=G.sc.p1;
-  $("#app").innerHTML=steps(1)+`<div class="grid g2"><div class="card"><h2>Startup data (25 subgroups)</h2><div class="scroll" style="max-height:560px">
-   <table class="t chk"><tr><th>#</th>${[1,2,3,4,5].map(i=>`<th>x${i}</th>`).join("")}<th>x̄</th><th>R</th></tr>
-   ${P.map((g,i)=>`<tr><td>${i+1}</td>${g.map(v=>`<td>${v.toFixed(2)}</td>`).join("")}<td>${mean(g).toFixed(3)}</td><td>${range(g).toFixed(2)}</td></tr>`).join("")}</table></div>
-   <p class="small muted">Sums to help you: Σx̄ = ${P.map(mean).reduce((a,b)=>a+b,0).toFixed(3)} · ΣR = ${P.map(range).reduce((a,b)=>a+b,0).toFixed(2)}</p></div>
-  <div class="card gold"><h2>Step 1 · trial limits using all 25</h2>
-   <div class="grid g3">${[["X","X̿"],["Rb","R̄"],["UCLx","UCL x̄"],["LCLx","LCL x̄"],["UCLr","UCL R"],["LCLr","LCL R"]].map(([k,l])=>`<div><label>${l}</label><input type="number" step="0.001" id="a_${k}"></div>`).join("")}</div>
-   ${Core.hint("X̿ = Σx̄ ÷ 25 and R̄ = ΣR ÷ 25 (the sums are under the table). UCL x̄ = X̿ + A2 × R̄ and LCL x̄ = X̿ − A2 × R̄. UCL R = D4 × R̄ and LCL R = D3 × R̄.")}
+  const P=G.sc.p1,T=G.truth.all;
+  $("#app").innerHTML=steps(1)+`<div class="grid g2"><div class="card"><h2>Startup data (25 subgroups of 5 bottles)</h2><div class="scroll" style="max-height:560px">
+   <table class="t chk"><tr><th>#</th><th>x̄ (ml)</th><th>R (ml)</th></tr>
+   ${P.map((g,i)=>`<tr><td>${i+1}</td><td>${mean(g).toFixed(3)}</td><td>${range(g).toFixed(2)}</td></tr>`).join("")}</table></div></div>
+  <div class="card gold"><h2>Step 1 · control limits</h2>
+   <p>Across all 25 subgroups, <b>X̿ = ${T.X.toFixed(3)}</b> and <b>R̄ = ${T.Rb.toFixed(3)}</b>. For n = 5, A2 = ${A2}, D3 = ${D3}, D4 = ${D4}.</p>
+   <div class="grid g3">${[["UCLx","UCL x̄"],["LCLx","LCL x̄"],["UCLr","UCL R"]].map(([k,l])=>`<div><label>${l}</label><input type="number" step="0.001" id="a_${k}"></div>`).join("")}</div>
+   ${Core.hint("UCL x̄ = X̿ + A2 × R̄. LCL x̄ = X̿ − A2 × R̄. UCL R = D4 × R̄. (LCL R = D3 × R̄ = 0 for n = 5.)")}
    <h2 style="margin-top:14px">Step 2 · which subgroups are out of control?</h2>
-   <p class="small muted">Check every subgroup with a point outside your trial limits on either chart.</p>
-   ${Core.hint("Compare each x̄ in the table with your x̄ limits, and each R with your UCL R. One bad reading inside a subgroup makes its range jump.")}
+   <p class="small muted">Check every subgroup whose x̄ is outside your x̄ limits or whose R is above your UCL R.</p>
+   ${Core.hint("Go down the table once for x̄ and once for R. Usually one or two subgroups stand out.")}
    <div class="row">${P.map((g,i)=>`<label style="margin:0 6px 0 0"><input type="checkbox" class="bx" value="${i}"> ${i+1}</label>`).join("")}</div>
-   <h2 style="margin-top:14px">Step 3 · revised limits without them</h2>
-   <div class="grid g3">${[["X","X̿"],["Rb","R̄"],["UCLx","UCL x̄"],["LCLx","LCL x̄"],["UCLr","UCL R"],["LCLr","LCL R"]].map(([k,l])=>`<div><label>${l}</label><input type="number" step="0.001" id="b_${k}"></div>`).join("")}</div>
-   ${Core.hint("Subtract the x̄ and R of the subgroups you removed from the two sums, then divide by the number of subgroups left. Use the same formulas as Step 1.")}
    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="sub">Submit Phase I</button></div></div></div>`;
   $("#sub").onclick=()=>{
-    const K=["X","Rb","UCLx","LCLx","UCLr","LCLr"],a={},b={};let miss=false;
-    K.forEach(k=>{a[k]=parseFloat($("#a_"+k).value);b[k]=parseFloat($("#b_"+k).value);if(isNaN(a[k])||isNaN(b[k]))miss=true;});
-    if(miss){toast("Fill in every limit.");return;}
+    const K=["UCLx","LCLx","UCLr"],a={};if(K.some(k=>$("#a_"+k).value==="")){toast("Fill in all three limits.");return;}
+    K.forEach(k=>a[k]=parseFloat($("#a_"+k).value));
     const sel=[...document.querySelectorAll(".bx:checked")].map(x=>+x.value).sort((x,y)=>x-y);
-    const T=G.truth;let pts=0;const tol=k=>.02;
-    K.forEach(k=>{if(Math.abs(a[k]-T.all[k])<=tol(k))pts+=1;});
-    // out of control truth = points outside trial limits
-    const xb=G.sc.p1.map(mean),R=G.sc.p1.map(range),outIdx=xb.map((v,i)=>(v>T.all.UCLx||v<T.all.LCLx||R[i]>T.all.UCLr)?i:-1).filter(i=>i>=0);
-    const T2=limits(G.sc.p1.filter((g,i)=>!outIdx.includes(i)));
-    const selOK=JSON.stringify(sel)===JSON.stringify(outIdx);if(selOK)pts+=6;
-    K.forEach(k=>{if(Math.abs(b[k]-T2[k])<=tol(k))pts+=1;});
+    let pts=0;K.forEach(k=>{if(Math.abs(a[k]-T[k])<=.02)pts+=2;});
+    const xb=P.map(mean),R=P.map(range),outIdx=xb.map((v,i)=>(v>T.UCLx||v<T.LCLx||R[i]>T.UCLr)?i:-1).filter(i=>i>=0);
+    const T2=limits(P.filter((g,i)=>!outIdx.includes(i)));
+    if(JSON.stringify(sel)===JSON.stringify(outIdx))pts+=6;else if(sel.length&&sel.every(i=>outIdx.includes(i)))pts+=3;
     G.L=T2;G.pts.p1=pts;
-    log("phase1",{trial:a,removed:sel,revised:b,correct:{trial:T.all,out:outIdx,revised:T2},pts,max:18},"phase1");
-    modal(`<h2>Phase I saved · ${pts} of 18</h2><table class="t"><tr><th></th><th>X̿</th><th>R̄</th><th>UCL x̄</th><th>LCL x̄</th><th>UCL R</th></tr>
-      <tr><td>Trial</td><td>${T.all.X.toFixed(3)}</td><td>${T.all.Rb.toFixed(3)}</td><td>${T.all.UCLx.toFixed(3)}</td><td>${T.all.LCLx.toFixed(3)}</td><td>${T.all.UCLr.toFixed(3)}</td></tr>
-      <tr><td>Revised</td><td>${T2.X.toFixed(3)}</td><td>${T2.Rb.toFixed(3)}</td><td>${T2.UCLx.toFixed(3)}</td><td>${T2.LCLx.toFixed(3)}</td><td>${T2.UCLr.toFixed(3)}</td></tr></table>
-      <p>Out of control subgroups: <b>${outIdx.map(i=>i+1).join(", ")||"none"}</b>. You picked ${sel.map(i=>i+1).join(", ")||"none"}.</p><p class="small">The live line uses the correct revised limits so everyone starts fair.</p>`).then(phase2);
+    log("phase1",{limits:a,removed:sel,correct:{trial:T,out:outIdx,revised:T2},pts,max:12},"phase1");
+    modal(`<h2>Phase I saved · ${pts} of 12</h2><p class="small">UCL x̄ = ${T.UCLx.toFixed(3)} · LCL x̄ = ${T.LCLx.toFixed(3)} · UCL R = ${T.UCLr.toFixed(3)}</p>
+      <p>Out of control subgroups: <b>${outIdx.map(i=>i+1).join(", ")||"none"}</b>. You picked ${sel.map(i=>i+1).join(", ")||"none"}.</p>
+      <p class="small">We removed those subgroups and recomputed the limits for you: X̿ = ${T2.X.toFixed(3)}, R̄ = ${T2.Rb.toFixed(3)}, UCL x̄ = ${T2.UCLx.toFixed(3)}, LCL x̄ = ${T2.LCLx.toFixed(3)}, UCL R = ${T2.UCLr.toFixed(3)}. The live line uses these.</p>`).then(phase2);
   };
 }
 function phase2(){
@@ -182,41 +173,31 @@ function end(){
    <p>Hidden causes were:</p><ul class="small">${evs.map(e=>`<li>${e}</li>`).join("")}</ul><p class="small">You found ${G.p2.detected}, had ${G.p2.falseAlarms} false alarm(s), and named a valid rule ${valid} of ${G.claims.length} time(s).</p>`).then(phase3);
 }
 function phase3(){
-  const pn=G.sc.pn;
-  $("#app").innerHTML=steps(3)+`<div class="grid g2"><div class="card"><h2>Capability of the clean process</h2>
-   <p>Use your revised Phase I values. Estimate σ with R̄ / d2. Specs are ${LSL} to ${USL}.</p>
+  const L=G.L;
+  $("#app").innerHTML=steps(3)+`<div class="card" style="max-width:760px"><h2>Capability of the clean process</h2>
+   <p>The revised Phase I values are <b>X̿ = ${L.X.toFixed(3)}</b> and <b>R̄ = ${L.Rb.toFixed(3)}</b>, with d2 = ${d2}. Specs are ${LSL} to ${USL} ml.</p>
    <div class="grid g3"><div><label>σ estimate</label><input type="number" step="0.001" id="c_s"></div><div><label>Cp</label><input type="number" step="0.01" id="c_cp"></div><div><label>Cpk</label><input type="number" step="0.01" id="c_cpk"></div></div>
    <label>Is the process capable (Cpk ≥ 1.33)?</label><select id="c_ok"><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select>
-   ${Core.hint("σ = R̄ ÷ d2. Cp = (USL − LSL) ÷ 6σ. Cpk = the smaller of (USL − X̿) and (X̿ − LSL), divided by 3σ.")}</div>
-  <div class="card gold"><h2>Label defects · p chart</h2><p>20 samples of 200 labels. Number defective:</p>
-   <table class="t"><tr>${pn.map((_,i)=>`<th>${i+1}</th>`).join("")}</tr><tr>${pn.map(c=>`<td>${c}</td>`).join("")}</tr></table>
-   <p class="small muted">Total defective = ${pn.reduce((a,b)=>a+b,0)}</p>
-   <div class="grid g3"><div><label>p̄</label><input type="number" step="0.0001" id="p_p"></div><div><label>UCL (3 sigma)</label><input type="number" step="0.0001" id="p_u"></div><div><label>LCL</label><input type="number" step="0.0001" id="p_l"></div></div>
-   <label>Sample number(s) out of control (comma separated, blank if none)</label><input type="text" id="p_o">
-   ${Core.hint("p̄ = total defective ÷ (20 × 200). σp = √(p̄(1 − p̄) ÷ 200). UCL = p̄ + 3σp. LCL = p̄ − 3σp, or 0 if that is negative. Then compare each sample's fraction (count ÷ 200) with the limits.")}</div></div>
-  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="sub">Submit Phase III</button></div>`;
+   ${Core.hint("σ = R̄ ÷ d2. Cp = (USL − LSL) ÷ 6σ. Cpk = the smaller of (USL − X̿) and (X̿ − LSL), divided by 3σ.")}
+   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="sub">Submit Phase III</button></div></div>`;
   $("#sub").onclick=()=>{
-    const L=G.L,s=L.Rb/d2,cp=(USL-LSL)/(6*s),cpk=Math.min(USL-L.X,L.X-LSL)/(3*s);
-    const tot=pn.reduce((a,b)=>a+b,0),pb=tot/4000,sp=Math.sqrt(pb*(1-pb)/200),u=pb+3*sp,l=Math.max(0,pb-3*sp);
-    const out=pn.map((c,i)=>(c/200>u||c/200<l)?i+1:0).filter(Boolean);
-    const a={s:+$("#c_s").value,cp:+$("#c_cp").value,cpk:+$("#c_cpk").value,ok:$("#c_ok").value,p:+$("#p_p").value,u:+$("#p_u").value,l:+$("#p_l").value,
-      out:$("#p_o").value.split(/[ ,;]+/).filter(Boolean).map(Number).sort((x,y)=>x-y)};
-    if(!$("#c_s").value||!a.ok||!$("#p_p").value){toast("Answer every part.");return;}
-    let pts=0;if(Math.abs(a.s-s)<=.01)pts+=2;if(Math.abs(a.cp-cp)<=.03)pts+=2;if(Math.abs(a.cpk-cpk)<=.03)pts+=2;if(a.ok===(cpk>=1.33?"yes":"no"))pts+=1;
-    if(Math.abs(a.p-pb)<=.001)pts+=2;if(Math.abs(a.u-u)<=.002)pts+=2;if(Math.abs(a.l-l)<=.002)pts+=1;if(JSON.stringify(a.out)===JSON.stringify(out))pts+=2;
-    G.pts.p3=pts;log("phase3",{answers:a,correct:{s,cp,cpk,pbar:pb,ucl:u,lcl:l,out},pts,max:14},"phase3");
-    modal(`<h2>Phase III saved · ${pts} of 14</h2><p class="small">σ = ${s.toFixed(3)} · Cp = ${cp.toFixed(2)} · Cpk = ${cpk.toFixed(2)} (${cpk>=1.33?"capable":"not capable at 1.33"})<br>p̄ = ${pb.toFixed(4)} · UCL = ${u.toFixed(4)} · LCL = ${l.toFixed(4)} · out of control: ${out.join(", ")||"none"}</p>`).then(debrief);
+    const sg=L.Rb/d2,cp=(USL-LSL)/(6*sg),cpk=Math.min(USL-L.X,L.X-LSL)/(3*sg);
+    const a={s:+$("#c_s").value,cp:+$("#c_cp").value,cpk:+$("#c_cpk").value,ok:$("#c_ok").value};
+    if(!$("#c_s").value||!$("#c_cp").value||!$("#c_cpk").value||!a.ok){toast("Answer every part.");return;}
+    let pts=0;if(Math.abs(a.s-sg)<=.01)pts+=3;if(Math.abs(a.cp-cp)<=.03)pts+=3;if(Math.abs(a.cpk-cpk)<=.03)pts+=3;if(a.ok===(cpk>=1.33?"yes":"no"))pts+=1;
+    G.pts.p3=pts;log("phase3",{answers:a,correct:{s:sg,cp,cpk},pts,max:10},"phase3");
+    modal(`<h2>Phase III saved · ${pts} of 10</h2><p class="small">σ = ${sg.toFixed(3)} · Cp = ${cp.toFixed(2)} · Cpk = ${cpk.toFixed(2)} (${cpk>=1.33?"capable":"not capable at 1.33"})</p>`).then(debrief);
   };
 }
 function debrief(){
-  $("#app").innerHTML=steps(4)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Phase I</div><div class="v">${G.pts.p1} / 18</div></div>
-   <div class="kpi blue"><div class="l">Your line cost</div><div class="v">${fm.$(G.p2.cost)}</div></div><div class="kpi"><div class="l">Acting on every signal</div><div class="v">${fm.$(G.p2.bench)}</div></div><div class="kpi gold"><div class="l">Phase III</div><div class="v">${G.pts.p3} / 14</div></div></div>
+  $("#app").innerHTML=steps(4)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Phase I</div><div class="v">${G.pts.p1} / 12</div></div>
+   <div class="kpi blue"><div class="l">Your line cost</div><div class="v">${fm.$(G.p2.cost)}</div></div><div class="kpi"><div class="l">Acting on every signal</div><div class="v">${fm.$(G.p2.bench)}</div></div><div class="kpi gold"><div class="l">Phase III</div><div class="v">${G.pts.p3} / 10</div></div></div>
    <div id="qz"></div>`;
   Core.quiz($("#qz"),[
     {q:"The process is in control, but the operator nudges the filler after every sample to bring x̄ back to 500. What happens?",o:["Variation goes down","Variation goes up, because the operator is reacting to random noise (tampering)","Nothing changes","The control limits move closer together"],a:1,why:"Adjusting an in-control process adds the random error back in and widens the spread."},
     {q:"Only the R chart shows a point above its upper limit. What most likely changed?",o:["The process mean shifted","The spread within subgroups increased","The specs changed","Nothing, R charts give many false alarms"],a:1,why:"The R chart tracks variation within each sample, not the average."},
     {q:"A process is in statistical control. Does that mean it meets the customer's specs?",o:["Yes, always","No. Control limits describe the process, specs describe the customer. Use Cp and Cpk to check the fit","Only if Cp is below 1","Only for attribute data"],a:1,why:"A process can be stable and still make too many bad units. Capability compares the process spread with the spec width."}],
-    (qf)=>Core.finishGraded({perf:G.frac2,check:(G.pts.p1+G.pts.p3+(G.rulePts||0))/(18+14+6),quiz:qf},
+    (qf)=>Core.finishGraded({perf:G.frac2,check:(G.pts.p1+G.pts.p3+(G.rulePts||0))/(12+10+6),quiz:qf},
       {phase1:G.pts.p1,phase3:G.pts.p3,rulePts:G.rulePts,lineCost:G.p2.cost,benchmark:G.p2.bench,neverAct:G.p2.base,actions:G.p2.actions,claims:G.p2.claims}));
 }
 </script></body></html>

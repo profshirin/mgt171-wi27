@@ -30,7 +30,7 @@ function scenario(rng){
   // Part B: flow shop
   const fb=[...Array(7)].map((_,i)=>({id:LET[i],p1:rng.int(1,9),p2:rng.int(1,9)}));
   // Part C: dynamic arrivals
-  const dyn=[];let t=0;for(let i=0;i<18;i++){if(i>2)t+=rng.int(0,4);const p=rng.int(1,6);dyn.push({id:LET[i],r:t,p,due:t+p+rng.int(2,13),w:rng.pick([1,1,2,3])});}
+  const dyn=[];let t=0;for(let i=0;i<12;i++){if(i>2)t+=rng.int(0,4);const p=rng.int(1,6);dyn.push({id:LET[i],r:t,p,due:t+p+rng.int(2,12),w:1});}
   const ck=[...Array(5)].map((_,i)=>({id:LET[i],p:rng.int(2,9),due:0}));T=ck.reduce((a,j)=>a+j.p,0);ck.forEach(j=>j.due=rng.int(j.p+1,T));
   return {d1,d2,d3,fb,dyn,ck};
 }
@@ -59,7 +59,7 @@ let G={pts:{}};
   const ctx=await Core.init("scheduling","Sim 7 · Scripps Print and Bind");
   G.sc=scenario(ctx.rng);log("scenario",G.sc);briefing();
 })();
-function steps(on){const L=["Briefing","Checkpoint","Day 1","Day 2","Day 3","Two machines","Live dispatch","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function steps(on){const L=["Briefing","Checkpoint","Day 1","Day 2","Two machines","Live dispatch","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function gantt(cv,rows,opt){ // rows: [{lane,id,s,c,late}]
   const lanes=opt.lanes||["Press"],dpr=window.devicePixelRatio||1,W=cv.clientWidth||900,H=40+lanes.length*44;cv.style.height=H+"px";
   cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
@@ -75,7 +75,7 @@ function briefing(){
   $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Scripps Print and Bind</h1><p>You run the print shop that serves Scripps Institution of Oceanography: research posters, thesis copies, field manuals and grant reports. Every morning a stack of jobs is waiting and every job has a due time. You decide the order. The right order depends on what you are trying to achieve.</p></div>
   <div class="grid g2"><div class="card"><h2>What you will do</h2><ol>
    <li><b>Checkpoint.</b> Hand calculations with sequencing rules.</li>
-   <li><b>Days 1 to 3.</b> Sequence 8 jobs on one press. Each day has a different goal.</li>
+   <li><b>Days 1 and 2.</b> Sequence 8 jobs on one press. Each day has a different goal.</li>
    <li><b>Two machines.</b> Every job is printed, then bound. Finish the whole batch as early as possible.</li>
    <li><b>Live dispatch.</b> Jobs arrive during the day. Each time the press frees up, you pick the next job.</li></ol>
    <div class="note">Click jobs in the order you want them run. Use Undo or Clear to fix mistakes. Times are in hours, measured from the start of the day (time 0).</div></div>
@@ -87,7 +87,7 @@ function briefing(){
    <tr><td>Critical ratio</td><td style="text-align:left">Time until due ÷ processing time. Below 1 means behind.</td></tr>
    <tr><td>Makespan</td><td style="text-align:left">Time when the last job finishes</td></tr></table>
    <p class="small">Rules you know: FCFS, SPT, LPT, EDD, CR, and Johnson's rule for two machines. No single rule is best for every goal.</p>
-   <p class="small"><b>Performance</b> compares each schedule with the best possible order (days 1 to 3), Johnson's rule (two machines) and the best of six dispatch rules (live dispatch).</p></div></div>
+   <p class="small"><b>Performance</b> compares each schedule with the best possible order (days 1 and 2), Johnson's rule (two machines) and the best of six dispatch rules (live dispatch).</p></div></div>
   ${Core.gradingBox()}
   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Start</button></div>`;
   $("#go").onclick=checkpoint;
@@ -136,14 +136,14 @@ function day(n){
      <div class="grid g4" style="margin:10px 0"><div class="kpi gold"><div class="l">${D.label} (you)</div><div class="v">${(+me[D.key]).toFixed(2)}</div></div>
       <div class="kpi blue"><div class="l">Best possible</div><div class="v">${opt.v.toFixed(2)}</div></div><div class="kpi"><div class="l">Average flow</div><div class="v">${me.avgFlow.toFixed(2)}</div></div><div class="kpi"><div class="l">Late jobs</div><div class="v">${me.late}</div></div></div>
      <table class="t" style="max-width:520px"><tr><th>Rule</th><th>${D.label}</th></tr>${Object.entries(rules).map(([k,v])=>`<tr><td>${k}</td><td>${(+v).toFixed(2)}</td></tr>`).join("")}<tr><td><b>Best possible</b> (${opt.seq.join(" ")})</td><td><b>${opt.v.toFixed(2)}</b></td></tr></table>
-     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="gold" id="nx">${n<3?"Next day":"Go to two machines"}</button></div></div>`;
+     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="gold" id="nx">${n<2?"Next day":"Go to two machines"}</button></div></div>`;
     gantt($("#gt"),me.rows.map(r=>({...r,late:r.L>0})),{dues:true});
-    $("#nx").onclick=()=>n<3?day(n+1):flowshop();
+    $("#nx").onclick=()=>n<2?day(n+1):flowshop();
   },{w:n===3});
 }
 function flowshop(){
   const jobs=G.sc.fb;
-  $("#app").innerHTML=steps(5)+`<div class="card gold"><h2>Two machines · print then bind</h2><p>A batch of field manuals must go through the <b>printer</b> and then the <b>binder</b>, in that order. Pick one sequence for both machines. Goal: the <b>shortest makespan</b>, so the whole batch ships today.</p>
+  $("#app").innerHTML=steps(4)+`<div class="card gold"><h2>Two machines · print then bind</h2><p>A batch of field manuals must go through the <b>printer</b> and then the <b>binder</b>, in that order. Pick one sequence for both machines. Goal: the <b>shortest makespan</b>, so the whole batch ships today.</p>
    ${jobTable(jobs,[["Print (hr)","p1"],["Bind (hr)","p2"]])}
    ${Core.hint("Johnson's rule: find the shortest time anywhere in the table. If it is a print time, put that job as early as you can. If it is a bind time, put it as late as you can. Cross that job off and repeat.")}
    <div class="jobs" id="pool"></div><label>Your sequence</label><div class="seq" id="seq"></div>
@@ -153,7 +153,7 @@ function flowshop(){
     const worst=Math.max(base.makespan,opt.makespan+1),frac=me.makespan<=opt.makespan?1:Math.max(0,(worst-me.makespan)/(worst-opt.makespan));
     const pts=Math.round(12*frac);G.pts.fb=pts;
     log("flowshop",{seq,makespan:me.makespan,johnson:js,optMakespan:opt.makespan,fcfs:base.makespan,pts,max:12},"flowshop");
-    $("#app").innerHTML=steps(5)+`<div class="card"><h2>Two machines · ${pts} of 12</h2><canvas class="gantt" id="gt"></canvas>
+    $("#app").innerHTML=steps(4)+`<div class="card"><h2>Two machines · ${pts} of 12</h2><canvas class="gantt" id="gt"></canvas>
      <div class="grid g3" style="margin:10px 0"><div class="kpi gold"><div class="l">Your makespan</div><div class="v">${me.makespan} hr</div></div><div class="kpi blue"><div class="l">Johnson's rule</div><div class="v">${opt.makespan} hr</div></div><div class="kpi"><div class="l">Binder idle time</div><div class="v">${me.idle2} hr</div></div></div>
      <p class="small">Johnson's sequence: <b>${js.join(" ")}</b>. Jobs with a short print time go first; jobs with a short bind time go last.</p>
      <div class="row" style="justify-content:flex-end"><button class="gold" id="nx">Go to live dispatch</button></div></div>`;
@@ -163,10 +163,10 @@ function flowshop(){
 }
 function dispatch(){
   const jobs=G.sc.dyn;G.dt={t:0,left:jobs.map(j=>({...j})),done:[],cost:0,decisions:[]};
-  $("#app").innerHTML=steps(6)+`<div class="card"><h2>Live dispatch</h2><p>Jobs arrive during a long day. The press runs one job at a time and you cannot stop a job once it starts. Every time the press frees up, choose the next job from the queue. Each job has a penalty per hour late. Goal: the <b>lowest total lateness cost</b>. You only see jobs that have already arrived.</p></div>
+  $("#app").innerHTML=steps(5)+`<div class="card"><h2>Live dispatch</h2><p>Jobs arrive during a long day. The press runs one job at a time and you cannot stop a job once it starts. Every time the press frees up, choose the next job from the queue. Goal: the <b>fewest total hours late</b> across all jobs. You only see jobs that have already arrived.</p></div>
    <div class="grid g4" style="margin:12px 0" id="kp"></div>
    <div class="grid g2"><div class="card gold"><h2>Queue at time <span id="clk"></span></h2><div id="q"></div>
-   ${Core.hint("For each job, compare penalty ÷ hours (higher means it costs more per hour it waits) and slack = due − now − hours. A job with negative slack will be late no matter what, so weigh how much it costs per hour late against delaying the others.")}</div>
+   ${Core.hint("Slack = due − now − hours. A small or negative slack means the job is close to late. Short jobs finish quickly and free the press. Earliest due date and critical ratio are good starting rules.")}</div>
    <div class="card"><h2>Finished</h2><canvas class="gantt" id="gt"></canvas><div class="scroll" id="fin"></div></div></div>`;
   step();
 }
@@ -176,29 +176,29 @@ function step(){
   let q=D.left.filter(j=>j.r<=D.t);
   if(!q.length){D.t=Math.min(...D.left.map(j=>j.r));q=D.left.filter(j=>j.r<=D.t);}
   $("#clk").textContent=D.t;
-  $("#kp").innerHTML=`<div class="kpi"><div class="l">Clock</div><div class="v">${D.t} hr</div></div><div class="kpi bad"><div class="l">Lateness cost so far</div><div class="v">$${D.cost*100}</div></div>
+  $("#kp").innerHTML=`<div class="kpi"><div class="l">Clock</div><div class="v">${D.t} hr</div></div><div class="kpi bad"><div class="l">Hours late so far</div><div class="v">${D.cost}</div></div>
    <div class="kpi"><div class="l">Jobs finished</div><div class="v">${D.done.length} / ${G.sc.dyn.length}</div></div><div class="kpi blue"><div class="l">Jobs not yet arrived</div><div class="v">${D.left.length-q.length}</div></div>`;
-  $("#q").innerHTML=`<table class="t"><tr><th>Job</th><th>Arrived</th><th>Hours</th><th>Due</th><th>$100 per hr late</th><th></th></tr>${q.map(j=>`<tr><td><b>${j.id}</b></td><td>${j.r}</td><td>${j.p}</td><td>${j.due}</td><td>${j.w}</td><td><button data-id="${j.id}">Run next</button></td></tr>`).join("")}</table>`;
+  $("#q").innerHTML=`<table class="t"><tr><th>Job</th><th>Arrived</th><th>Hours</th><th>Due</th><th>Slack now</th><th></th></tr>${q.map(j=>`<tr><td><b>${j.id}</b></td><td>${j.r}</td><td>${j.p}</td><td>${j.due}</td><td>${j.due-D.t-j.p}</td><td><button data-id="${j.id}">Run next</button></td></tr>`).join("")}</table>`;
   document.querySelectorAll("#q [data-id]").forEach(b=>b.onclick=()=>{
     const j=D.left.find(x=>x.id===b.dataset.id);D.left.splice(D.left.indexOf(j),1);const s=D.t;D.t+=j.p;const T=Math.max(0,D.t-j.due);D.cost+=j.w*T;
     const dec={t:s,queue:q.map(x=>({id:x.id,p:x.p,due:x.due,w:x.w,r:x.r})),pick:j.id,tardiness:T};D.decisions.push(dec);D.done.push({id:j.id,s,c:D.t,T,w:j.w,due:j.due,r:j.r});log("dispatch",dec,"live");
     gantt($("#gt"),D.done.map(d=>({...d,late:d.T>0})),{max:Math.max(...G.sc.dyn.map(x=>x.due))+4});
-    $("#fin").innerHTML=`<table class="t"><tr><th>Job</th><th>Start</th><th>Done</th><th>Due</th><th>Hours late</th><th>Cost</th></tr>${D.done.map(d=>`<tr><td>${d.id}</td><td>${d.s}</td><td>${d.c}</td><td>${d.due}</td><td>${d.T}</td><td>$${d.T*d.w*100}</td></tr>`).reverse().join("")}</table>`;
+    $("#fin").innerHTML=`<table class="t"><tr><th>Job</th><th>Start</th><th>Done</th><th>Due</th><th>Hours late</th></tr>${D.done.map(d=>`<tr><td>${d.id}</td><td>${d.s}</td><td>${d.c}</td><td>${d.due}</td><td>${d.T}</td></tr>`).reverse().join("")}</table>`;
     step();});
 }
 function endDispatch(){
-  const D=G.dt,jobs=G.sc.dyn,res=Object.fromEntries(Object.entries(DRULES).map(([k,f])=>[k,dispatchRun(jobs,f).cost]));
+  const D=G.dt,jobs=G.sc.dyn,res=Object.fromEntries(Object.entries(DRULES).filter(([k])=>k!=="WSPT"&&k!=="ATC").map(([k,f])=>[k,dispatchRun(jobs,f).cost]));
   const best=Math.min(...Object.values(res)),base=res.FCFS,me=D.cost;
   const frac=me<=best?1:Math.max(0,Math.min(1,(Math.max(base,best+1)-me)/(Math.max(base,best+1)-best)));const pts=Math.round(24*frac);G.pts.dyn=pts;
   log("dispatch_end",{cost:me,rules:res,pts,max:24},"live");
-  $("#app").innerHTML=steps(7)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Your lateness cost</div><div class="v">$${me*100}</div></div><div class="kpi blue"><div class="l">Best rule</div><div class="v">$${best*100}</div></div><div class="kpi"><div class="l">FCFS</div><div class="v">$${base*100}</div></div><div class="kpi gold"><div class="l">Live dispatch</div><div class="v">${pts} / 24</div></div></div>
-  <div class="card"><table class="t" style="max-width:480px"><tr><th>Rule applied all day</th><th>Lateness cost</th></tr>${Object.entries(res).map(([k,v])=>`<tr><td>${k}</td><td>$${v*100}</td></tr>`).join("")}<tr><td><b>You</b></td><td><b>$${me*100}</b></td></tr></table>
-  <p class="small muted">WSPT runs the job with the highest penalty per hour of work first. ATC (apparent tardiness cost) blends WSPT with how close each job is to its due time.</p></div>
+  $("#app").innerHTML=steps(6)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Your hours late</div><div class="v">${me}</div></div><div class="kpi blue"><div class="l">Best rule</div><div class="v">${best}</div></div><div class="kpi"><div class="l">FCFS</div><div class="v">${base}</div></div><div class="kpi gold"><div class="l">Live dispatch</div><div class="v">${pts} / 24</div></div></div>
+  <div class="card"><table class="t" style="max-width:480px"><tr><th>Rule applied all day</th><th>Total hours late</th></tr>${Object.entries(res).filter(([k])=>k!=="WSPT"&&k!=="ATC").map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join("")}<tr><td><b>You</b></td><td><b>${me}</b></td></tr></table>
+  </div>
   <div id="qz" style="margin-top:16px"></div>`;
   Core.quiz($("#qz"),[
     {q:"All jobs are ready at time 0 on one machine. Which rule always gives the lowest average flow time?",o:["FCFS","SPT (shortest processing time)","EDD (earliest due date)","LPT (longest processing time)"],a:1,why:"Putting short jobs first means fewer hours of waiting pile up behind each job."},
     {q:"Which rule minimizes the maximum lateness on one machine?",o:["SPT","EDD","LPT","Critical ratio"],a:1,why:"EDD minimizes the largest lateness, but it does not always minimize the number of late jobs."},
     {q:"Two machines in series, same order on both. Job X takes 1 hour to print and 6 to bind. Where does Johnson's rule place X?",o:["Last, because its bind time is long","First, because its shortest time (1 hr) is on the first machine","In the middle","It does not matter"],a:1,why:"A short first step gets the second machine busy right away, which cuts idle time and the makespan."}],
-    (qf)=>{const P=G.pts;Core.finishGraded({perf:((P.d1||0)+(P.d2||0)+(P.d3||0)+(P.fb||0)+(P.dyn||0))/60,check:(P.ck||0)/12,quiz:qf},{dispatchCost:me,rules:res,decisions:D.decisions,parts:P});});
+    (qf)=>{const P=G.pts;Core.finishGraded({perf:((P.d1||0)+(P.d2||0)+(P.fb||0)+(P.dyn||0))/52,check:(P.ck||0)/12,quiz:qf},{dispatchCost:me,rules:res,decisions:D.decisions,parts:P});});
 }
 </script></body></html>
