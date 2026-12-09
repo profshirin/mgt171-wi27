@@ -1,4 +1,4 @@
-/* MGT 171 simulations . shared core
+/* MGT 171 simulations · shared core
    login, seeded randomness, full event logging to Google Sheets, anti copy, charts */
 (function(){
 "use strict";
@@ -67,7 +67,7 @@ let flushTimer=null,flushing=false;
 function scheduleFlush(ms=2500){if(flushTimer)return;flushTimer=setTimeout(()=>{flushTimer=null;flush();},ms);}
 async function flush(){
   if(flushing)return; const ob=outbox(); if(!ob.length){setSync("ok","all saved");return true;}
-  if(!CFG.SHEET_URL){setSync("err","No sheet URL set in config.js . saved in this browser only");return false;}
+  if(!CFG.SHEET_URL){setSync("err","No sheet URL set in config.js · saved in this browser only");return false;}
   flushing=true; const batch=ob.slice(0,60);
   try{
     await fetch(CFG.SHEET_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({rows:batch})});
@@ -75,7 +75,7 @@ async function flush(){
     saveOutbox(rest); flushing=false;
     if(rest.length){scheduleFlush(400);setSync("wait","sending");} else setSync("ok","all saved");
     return true;
-  }catch(e){flushing=false;setSync("err","offline . will retry");scheduleFlush(8000);return false;}
+  }catch(e){flushing=false;setSync("err","offline · will retry");scheduleFlush(8000);return false;}
 }
 function beacon(){const ob=outbox();if(!ob.length||!CFG.SHEET_URL||!navigator.sendBeacon)return;
   try{navigator.sendBeacon(CFG.SHEET_URL,new Blob([JSON.stringify({rows:ob.slice(0,60)})],{type:"text/plain"}));}catch(e){}}
@@ -96,6 +96,7 @@ function guard(){
       e.preventDefault();log("blocked_key",{key:(mod?"mod+":"")+(e.shiftKey?"shift+":"")+k});
     }
   });
+  document.addEventListener("toggle",e=>{if(e.target.classList&&e.target.classList.contains("hint")&&e.target.open)log("hint_opened",{text:e.target.textContent.slice(7,80)});},true);
   let away=null;
   document.addEventListener("visibilitychange",()=>{
     if(document.hidden){away=Date.now();log("tab_hidden",{});beacon();}
@@ -105,7 +106,7 @@ function guard(){
 }
 function watermark(){
   const w=el("div",{class:"watermark"});
-  const t=(S.student.name+" . "+S.student.pid+" ").repeat(1);
+  const t=(S.student.name+" · "+S.student.pid+" ").repeat(1);
   w.innerHTML=Array(60).fill("<span>"+t.replace(/</g,"")+"</span>").join("");
   document.body.appendChild(w);
 }
@@ -155,7 +156,7 @@ function watchClose(w){
   const bar=el("div",{class:"alert hidden",id:"closeBar",style:"position:sticky;top:58px;z-index:19;margin:0;border-radius:0"});
   document.body.insertBefore(bar,document.querySelector("main"));
   const tick=()=>{const left=w.close-now();
-    if(left<=10*60000&&left>0){bar.classList.remove("hidden");bar.innerHTML=`This simulation closes at <b>${fmtLA(w.close)}</b> . ${Math.ceil(left/60000)} min left.`;
+    if(left<=10*60000&&left>0){bar.classList.remove("hidden");bar.innerHTML=`This simulation closes at <b>${fmtLA(w.close)}</b> · ${Math.ceil(left/60000)} min left.`;
       if(!warned10){warned10=true;log("close_warning",{minutesLeft:10});}
       if(left<=2*60000&&!warned2){warned2=true;toast("2 minutes left. Finish and submit.",5000);}}
     if(left<=0&&!closed){closed=true;bar.classList.remove("hidden");bar.innerHTML=w.grace?`The window closed at ${fmtLA(w.close)}. You have ${Math.round(w.grace/60000)} minutes of grace to submit. Work saved after the close is flagged.`:"The window has closed.";log("window_closed",{});}
@@ -163,6 +164,61 @@ function watchClose(w){
       const o=el("div",{class:"overlay"},`<div class="modal"><h2>Time is up</h2><p>This simulation closed at ${fmtLA(w.close)}. Everything you did up to now was saved for your instructor.</p></div>`);document.body.appendChild(o);return;}
     setTimeout(tick,5000);};
   tick();
+}
+
+/* ---------- attempts (max 3, best counts) via the sheet ---------- */
+const MAX_ATTEMPTS=CFG.MAX_ATTEMPTS||3;
+function remoteStatus(pid,sim){
+  return new Promise(res=>{
+    if(!CFG.SHEET_URL){res(null);return;}
+    const cb="mgtcb"+Date.now()+Math.floor(Math.random()*1e4),sc=document.createElement("script");let done=false;
+    const fin=v=>{if(done)return;done=true;try{delete window[cb];}catch(e){}sc.remove();res(v);};
+    window[cb]=d=>fin(d);sc.onerror=()=>fin(null);setTimeout(()=>fin(null),7000);
+    sc.src=CFG.SHEET_URL+(CFG.SHEET_URL.includes("?")?"&":"?")+"action=status&pid="+encodeURIComponent(pid)+"&sim="+encodeURIComponent(sim)+"&callback="+cb;
+    document.head.appendChild(sc);
+  });
+}
+/* ---------- grading: generous and fully automatic ---------- */
+// completion 20, performance 40 (80% of the way to the benchmark earns all 40), checkpoints 25 (90% earns all 25), quiz 15
+function grade(p){
+  const c=x=>Math.max(0,Math.min(1,isFinite(x)?x:0));
+  const perf=Math.round(40*c(c(p.perf)/0.8)),check=Math.round(25*c(c(p.check)/0.9)),quiz=Math.round(15*c(p.quiz));
+  return {score:20+perf+check+quiz,parts:{completion:20,performance:perf,checkpoints:check,quiz},raw:{perf:p.perf,check:p.check,quiz:p.quiz}};
+}
+function gradingBox(){
+  return `<div class="card gold" style="margin-top:16px"><h2>How you are graded</h2>
+   <div class="grid g4"><div class="kpi good"><div class="l">Finish it</div><div class="v">20 pts</div></div>
+   <div class="kpi"><div class="l">Performance</div><div class="v">40 pts</div></div><div class="kpi blue"><div class="l">Checkpoints</div><div class="v">25 pts</div></div><div class="kpi"><div class="l">Short quiz</div><div class="v">15 pts</div></div></div>
+   <ul style="margin-bottom:0"><li><b>Grading is generous.</b> Just finishing earns 20 points. You do not need to match the benchmark. Getting 80% of the way from a do nothing plan to the benchmark earns all 40 performance points, and 90% right on the checkpoints earns all 25.</li>
+   <li><b>You get ${MAX_ATTEMPTS} attempts and your best score counts.</b> Each attempt has new numbers. Closing or refreshing the page uses up the attempt, so finish in one sitting.</li>
+   <li><b>Hints are free.</b> Open any 💡 hint. It never costs points.</li>
+   <li>Everything is graded automatically and saved for your instructor.</li></ul></div>`;
+}
+function hint(text){return `<details class="hint"><summary>💡 Hint</summary><div>${text}</div></details>`;}
+/* multiple choice quiz. qs: [{q, o:[options], a:index, why}] */
+function quiz(container,qs,onDone){
+  container.innerHTML=`<div class="card"><h2>Quick quiz (${qs.length} questions, 15 points)</h2>${qs.map((x,i)=>`<div class="q"><div class="qt">${i+1}. ${x.q}</div>
+    ${x.o.map((o,j)=>`<label class="opt"><input type="radio" name="qz${i}" value="${j}"> ${o}</label>`).join("")}<div class="small" id="qzf${i}"></div></div>`).join("")}
+    <div class="row" style="justify-content:flex-end"><button class="gold" id="qzGo">Submit quiz and finish</button></div></div>`;
+  $("#qzGo",container).onclick=()=>{
+    const ans=qs.map((_,i)=>{const r=container.querySelector(`input[name=qz${i}]:checked`);return r?+r.value:null;});
+    if(ans.some(a=>a===null)){toast("Answer every question.");return;}
+    let right=0;qs.forEach((x,i)=>{const ok=ans[i]===x.a;if(ok)right++;const f=$("#qzf"+i,container);f.innerHTML=(ok?'<b style="color:var(--good)">Correct.</b> ':'<b style="color:var(--bad)">Not quite.</b> Answer: '+x.o[x.a]+'. ')+(x.why||"");});
+    container.querySelectorAll("input[type=radio]").forEach(r=>r.disabled=true);$("#qzGo",container).disabled=true;
+    log("quiz",{answers:ans,correct:qs.map(x=>x.a),right,total:qs.length},"quiz");
+    onDone(right/qs.length,{answers:ans,right});
+  };
+}
+async function finishGraded(parts,extra){
+  const g=grade(parts);extra=extra||{};
+  const saved=await finish({...extra,score:g.score,scoreDetail:{...g.parts,max:100},raw:g.raw});
+  const best=Math.max(g.score,S.best||0),left=MAX_ATTEMPTS-S.attempt;
+  await modal(`<h2>Your score: ${g.score} / 100</h2><table class="t"><tr><td>Finishing</td><td>${g.parts.completion} / 20</td></tr><tr><td>Performance</td><td>${g.parts.performance} / 40</td></tr>
+    <tr><td>Checkpoints</td><td>${g.parts.checkpoints} / 25</td></tr><tr><td>Quiz</td><td>${g.parts.quiz} / 15</td></tr></table>
+    <p>Best score so far: <b>${best}</b>. ${S.preview?"Instructor preview.":left>0?`You have ${left} attempt${left>1?"s":""} left. Your best one counts.`:"That was your last attempt."}</p>
+    <p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`,[{label:left>0&&!S.preview?"Try again":"Done",cls:"gold"}]);
+  if(left>0||S.preview)location.reload();
+  return g;
 }
 
 /* ---------- UI ---------- */
@@ -212,9 +268,14 @@ async function init(simId,title){
   const W=await gate(simId); S.window=W;
   S.student=await login();
   const ak="mgt171_attempt_"+simId+"_"+S.student.pid;
-  S.attempt=(+localStorage.getItem(ak)||0)+1; localStorage.setItem(ak,S.attempt);
+  const rs=await remoteStatus(S.student.pid,simId),used=Math.max(+localStorage.getItem(ak)||0,rs&&rs.used||0);
+  S.best=Math.max(rs&&rs.best||0,+localStorage.getItem(ak+"_best")||0);S.preview=!!W.preview;
+  if(used>=MAX_ATTEMPTS&&!W.preview){
+    lockScreen("All attempts used",`<p>You have used all ${MAX_ATTEMPTS} attempts for this simulation.</p><p>Your best score: <b>${S.best||"not finished"}</b>${S.best?" / 100":""}</p>`);
+    log("blocked_no_attempts",{used,best:S.best});flush();return new Promise(()=>{});}
+  S.attempt=used+1; localStorage.setItem(ak,S.attempt);
   S.session=simId+"-"+S.student.pid+"-"+Date.now().toString(36);
-  $("#who").innerHTML=`${S.student.name} . ${S.student.pid} . attempt ${S.attempt}<span id="syncDot" class="sync"></span>`;
+  $("#who").innerHTML=`${S.student.name} · ${S.student.pid} · attempt ${S.attempt} of ${MAX_ATTEMPTS}${S.best?` · best ${S.best}`:""}<span id="syncDot" class="sync"></span>`;
   watermark();
   log("start",{userAgent:navigator.userAgent,screen:screen.width+"x"+screen.height,tz:Intl.DateTimeFormat().resolvedOptions().timeZone,
     window:{open:W.open&&W.open.toISOString(),close:W.close&&W.close.toISOString(),preview:W.preview},clockOffsetSec:Math.round(CLOCK_OFFSET/1000)});
@@ -226,6 +287,7 @@ async function finish(summary){
   const Wn=S.window||{};summary.window={afterClose:!!(Wn.close&&now()>Wn.close),preview:!!Wn.preview,submittedAt:new Date(now()).toISOString()};
   summary.integrity={tabLeaves:S.tabLeaves,secondsAway:S.secondsAway,blocked:S.blocked,minutesOnTask:+((Date.now()-S.t0)/60000).toFixed(1)};
   log("final",summary,"final");
+  if(summary.score!=null){const k="mgt171_attempt_"+S.sim+"_"+S.student.pid+"_best";localStorage.setItem(k,Math.max(+localStorage.getItem(k)||0,summary.score));}
   const ok=await flush(); await new Promise(r=>setTimeout(r,600)); await flush();
   return ok;
 }
@@ -275,5 +337,5 @@ function chart(cv,o){
   if(o.legendEl){o.legendEl.innerHTML=series.filter(s=>s.name).map((s,i)=>`<span><i style="background:${s.color||COLORS[i%COLORS.length]}"></i>${s.name}</span>`).join("");}
 }
 
-window.Core={loadSchedule,windowFor,status:status,fmtLA,laDate,now,init,log,flush,finish,RNG,St,F,chart,modal,toast,COLORS,$,el,state:S};
+window.Core={grade,gradingBox,hint,quiz,finishGraded,loadSchedule,windowFor,status:status,fmtLA,laDate,now,init,log,flush,finish,RNG,St,F,chart,modal,toast,COLORS,$,el,state:S};
 })();

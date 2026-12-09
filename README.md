@@ -55,9 +55,11 @@ A **Summary** tab gets one row per finished attempt with the auto score, the sco
 If the network drops, rows wait in the browser and resend on their own. The dot next to the student's name is green when everything is saved.
 
 ## Scoring
-Each simulation has 72 auto scored points plus 28 points of written debrief that you grade, for 100 in total. Auto points come from hand calculation checkpoints and from performance compared with a "do nothing" policy and a strong benchmark run on the same random scenario. Students do not all get the same numbers, because every scenario is generated from the student ID and the attempt number.
+Every simulation is graded automatically out of 100. Finishing earns 20. Performance against a do nothing plan and a strong benchmark earns up to 40, and 80% of the way to the benchmark earns all 40. Hand calculation checkpoints earn up to 25, and 90% right earns all 25. A three question quiz earns 15. Hints are free.
 
-Attempts are counted per browser. A student who clears their browser or switches devices starts a new attempt, but every attempt shows in the sheet with its own session id. Grade the first finished attempt if you want one shot.
+Students get 3 attempts per simulation and the best score counts. The **Grades** tab shows each student's best score and attempts used for every simulation. Attempts are counted in the sheet by student ID, so a new browser does not reset them. Closing or refreshing the page uses up the attempt.
+
+Every attempt gets new numbers, generated from the student ID and the attempt number.
 
 ## AI and integrity
 Text selection, copy, cut, right click, printing and common shortcuts are blocked. Paste is blocked in written answers. Leaving the tab is logged with time away, and a faint name and student ID watermark covers the page. No web page can stop a phone photo, so the strongest protections are the per student scenarios, the hand calculation checkpoints and the debriefs that must cite the student's own numbers.

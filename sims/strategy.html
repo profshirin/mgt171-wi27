@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Triton Outfitters . Strategy</title>
+<title>Triton Outfitters · Strategy</title>
 <link rel="stylesheet" href="../assets/common.css">
 <script src="../config.js"></script><script src="../assets/common.js"></script>
 </head><body>
@@ -132,12 +132,12 @@ function stayPolicy(sc){let st=initState();for(let q=1;q<=Q;q++)st=step(sc,st,{p
 const {F:fm,$,chart,log,modal,toast}=Core;
 let G={};
 (async()=>{
-  const ctx=await Core.init("strategy","Sim 1 . Triton Outfitters");
+  const ctx=await Core.init("strategy","Sim 1 · Triton Outfitters");
   G.ctx=ctx;G.sc=scenario(ctx.rng);G.st=initState();G.q=1;G.check=null;
   log("scenario",{tot:G.sc.tot.map(Math.round),shocks:G.sc.shocks,rivals:G.sc.rivals});
   briefing();
 })();
-function steps(on){const L=["Briefing","Checkpoint","Quarters 1 to 8","Debrief"];
+function steps(on){const L=["Briefing","Checkpoint","Quarters 1 to 8","Results and quiz"];
   return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function briefing(){
   const seg=SEG.map(k=>`<tr><td>${SEGNAME[k]}</td><td style="text-align:left">${{value:"Students and budget shoppers. Price comes first.",premium:"Buyers who want fabric and fit to last. Quality comes first.",fast:"Trend chasers. They want the new style now. Delivery and flexibility matter most.",custom:"Clubs, teams and companies ordering custom gear. Flexibility comes first."}[k]}</td><td>${SEGP[k].a}</td><td>${SEGP[k].q}</td><td>${SEGP[k].f}</td><td>${SEGP[k].d}</td></tr>`).join("");
@@ -158,7 +158,7 @@ function briefing(){
    <li><b>Where you make it</b>. Any mix of San Diego, Tijuana and Vietnam that adds to 100%.</li>
    <li><b>Capacity change</b>. New capacity costs ${fm.$(CAPEX)} per unit of quarterly capacity and <b>arrives next quarter</b>. Cutting capacity returns 30% of that.</li>
    <li><b>Quality investment</b>. Builds quality capability. It fades 15% each quarter, so you must keep investing.</li>
-   <li><b>Target order winner</b> and one sentence on why. This is graded in the debrief.</li></ul></div></div>
+   <li><b>Target order winner</b>. The one priority you are building around.</li></ul></div></div>
 
   <div class="card" style="margin-top:16px"><h2>Who buys and what they care about</h2>
    <p>Each segment gives every brand a score. A higher price lowers the score. Higher quality, flexibility and delivery scores raise it. Buyers pick the brand with the best score for them, and some buy nothing if no brand is good enough.</p>
@@ -192,21 +192,24 @@ function briefing(){
    <li><b>Product process matrix.</b> Low volume and high variety fit a job shop or batch. High volume and standard products fit a line.</li>
    <li><b>Cheap wages are not cheap labor.</b> Divide the wage by productivity, then add freight and lead time.</li>
    <li><b>Capacity takes a quarter to arrive.</b> Plan for next quarter's demand, not this one's.</li></ul>
-   <p><b>Scoring.</b> Profit compared with a do nothing plan and a strong benchmark, 60 points. Checkpoint, 12 points. Debrief, 28 points, graded by your instructor.</p></div>
+   <p><b>Performance</b> is your total profit compared with a do nothing plan (keep the starting plant and price) and a strong benchmark plan run on your same market.</p></div>
+  ${Core.gradingBox()}
   <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="gold" id="go">Go to checkpoint</button></div>`;
   $("#go").onclick=checkpoint;
 }
 function checkpoint(){
-  $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint . labor cost per unit</h2>
+  $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint · labor cost per unit</h2>
   <p>Before you choose a location, find the <b>labor cost per unit</b> in each location if you run an <b>assembly line</b> (labor multiplier 1.0). Use the table below. Round to 2 decimals. This is graded.</p>
   <table class="t" style="max-width:680px"><tr><th>Location</th><th>Wage per hour</th><th>Units per labor hour</th><th>Freight per unit</th><th>Lead time</th></tr>${Object.values(LOC).map(l=>`<tr><td>${l.name}</td><td>${fm.$(l.wage,2)}</td><td>${l.prod}</td><td>${fm.$(l.frt,2)}</td><td>${l.lt} wk</td></tr>`).join("")}</table>
   <div class="grid g3" style="margin-top:12px">${Object.keys(LOC).map(k=>`<div><label>${LOC[k].name} labor cost per unit ($)</label><input type="number" step="0.01" id="c_${k}"></div>`).join("")}</div>
+  ${Core.hint("Labor cost per unit = wage per hour ÷ units made per labor hour. Example: a worker paid $20 an hour who makes 4 units an hour costs $20 ÷ 4 = $5.00 per unit.")}
   <label style="margin-top:12px">Which location has the lowest <b>total</b> cost per unit (labor plus freight) on a line?</label>
   <select id="c_low"><option value="">Choose</option>${Object.keys(LOC).map(k=>`<option value="${k}">${LOC[k].name}</option>`).join("")}</select>
+  ${Core.hint("Add the freight per unit to each labor cost you just found, then compare the three totals.")}
   <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="gold" id="sub">Submit checkpoint</button></div></div>`;
   $("#sub").onclick=()=>{
     const ans={},right={};let pts=0;
-    for(const k in LOC){ans[k]=+$("#c_"+k).value;right[k]=LOC[k].wage/LOC[k].prod;if(Math.abs(ans[k]-right[k])<=.02)pts+=3;}
+    for(const k in LOC){ans[k]=+$("#c_"+k).value;right[k]=LOC[k].wage/LOC[k].prod;if(Math.abs(ans[k]-right[k])<=.05)pts+=3;}
     ans.low=$("#c_low").value;const tot=Object.keys(LOC).map(k=>[k,right[k]+LOC[k].frt]).sort((a,b)=>a[1]-b[1]);right.low=tot[0][0];if(ans.low===right.low)pts+=3;
     if(!ans.low||Object.keys(LOC).some(k=>!$("#c_"+k).value)){toast("Answer every part.");return;}
     G.check={ans,right,pts,max:12};log("checkpoint",G.check,"checkpoint");
@@ -223,8 +226,8 @@ function quarterView(){
   $("#app").innerHTML=steps(2)+`
   <div class="row" style="justify-content:space-between"><h2 style="margin:0;color:var(--navy)">Quarter ${q} of ${Q} <span class="pill gold">${stage}</span></h2>
    <div class="row"><span class="pill">Cumulative profit ${fm.$(st.cum)}</span><span class="pill">Cash ${fm.$(st.cash)}</span></div></div>
-  ${shock?`<div class="shock" style="margin-top:12px"><b>NEWS . ${SHOCKS[shock].t}</b><br>${SHOCKS[shock].d}</div>`:""}
-  ${ongoing.length?`<div class="alert" style="margin-top:10px">Still in effect: ${ongoing.join(" . ")}</div>`:""}
+  ${shock?`<div class="shock" style="margin-top:12px"><b>NEWS · ${SHOCKS[shock].t}</b><br>${SHOCKS[shock].d}</div>`:""}
+  ${ongoing.length?`<div class="alert" style="margin-top:10px">Still in effect: ${ongoing.join(" · ")}</div>`:""}
   <div class="grid g4" style="margin:14px 0">
    <div class="kpi"><div class="l">Capacity this quarter</div><div class="v">${fm.n(st.cap)}</div></div>
    <div class="kpi blue"><div class="l">Arriving next quarter</div><div class="v">${fm.n(st.pending)}</div></div>
@@ -236,11 +239,11 @@ function quarterView(){
    <div><label>Process</label><select id="proc">${PORDER.map(k=>`<option value="${k}" ${k===prev.proc?"selected":""}>${PROC[k].name}</option>`).join("")}</select></div></div>
    <label>Production mix (must total 100%)</label>
    <div class="grid g3">${Object.keys(LOC).map(k=>`<div><label class="small">${LOC[k].name} %</label><input type="number" min="0" max="100" step="5" id="loc_${k}" value="${prev.loc[k]}"></div>`).join("")}</div>
-   <div class="grid g2"><div><label>Capacity change (units per quarter, negative to cut)</label><input type="number" id="capc" step="500" value="0"></div>
-   <div><label>Quality investment this quarter ($)</label><input type="number" id="qs" min="0" max="1500000" step="25000" value="${prev.qspend}"></div></div>
+   <div class="grid g2"><div><label>Capacity change (units, minus to cut)</label><input type="number" id="capc" step="500" value="0"></div>
+   <div><label>Quality investment ($)</label><input type="number" id="qs" min="0" max="1500000" step="25000" value="${prev.qspend}"></div></div>
    <label>Target order winner</label><select id="tgt"><option value="">Choose</option><option value="cost">Low cost</option><option value="quality">Quality</option><option value="flex">Flexibility</option><option value="delivery">Fast delivery</option></select>
-   <label>Why? One sentence (saved for grading)</label><textarea id="why" rows="2"></textarea>
    <div id="preview" class="note" style="margin-top:10px"></div>
+   ${quarterHints(q,st,e)}
    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="gold" id="commit">Lock in quarter ${q}</button></div></div>
   <div class="card"><h2>Market research for quarter ${q}</h2>
    <p class="small muted">Forecast segment sizes (units this quarter) and what rivals offer now. Scores run 0 to 10.</p>
@@ -254,10 +257,10 @@ function quarterView(){
    <div class="card"><h3>Your share by segment</h3><canvas class="chart" id="cS"></canvas><div class="legend" id="lS"></div></div></div>
    <div class="card" style="margin-top:16px"><h3>History</h3><div class="scroll">${histTable()}</div></div>`:""}`;
   const rd=()=>({price:+$("#price").value,proc:$("#proc").value,loc:{SD:+$("#loc_SD").value,TJ:+$("#loc_TJ").value,VN:+$("#loc_VN").value},
-    capChange:Math.round(+$("#capc").value||0),qspend:Math.max(0,+$("#qs").value||0),target:$("#tgt").value,why:$("#why").value.trim()});
+    capChange:Math.round(+$("#capc").value||0),qspend:Math.max(0,+$("#qs").value||0),target:$("#tgt").value});
   const pv=()=>{const d=rd();const s=scores(st,d,e),u=unitCost(d,e,st.cap);const sw=SWITCH*Math.abs(PORDER.indexOf(d.proc)-PORDER.indexOf(st.proc));
-    $("#preview").innerHTML=`Your scores this quarter . quality <b>${s.Q.toFixed(1)}</b> . flexibility <b>${s.F.toFixed(1)}</b> . delivery <b>${s.D.toFixed(1)}</b> (lead time ${s.lt.toFixed(1)} wk)<br>
-      Variable cost per unit <b>${fm.$(u.total,2)}</b> (material ${fm.$(u.mat)}, labor ${fm.$(u.lab,2)}, freight ${fm.$(u.frt,2)}${u.tar?`, tariff ${fm.$(u.tar,2)}`:""}, overhead ${fm.$(u.voh,2)})${u.cong>1?` . <b style="color:var(--bad)">over the process range, costs up ${fm.pct(u.cong-1,0)}</b>`:""} at full capacity . fixed ${fm.$(PROC[d.proc].fix)}${sw?` . retooling ${fm.$(sw)}`:""}`;};
+    $("#preview").innerHTML=`Your scores this quarter · quality <b>${s.Q.toFixed(1)}</b> · flexibility <b>${s.F.toFixed(1)}</b> · delivery <b>${s.D.toFixed(1)}</b> (lead time ${s.lt.toFixed(1)} wk)<br>
+      Variable cost per unit <b>${fm.$(u.total,2)}</b> (material ${fm.$(u.mat)}, labor ${fm.$(u.lab,2)}, freight ${fm.$(u.frt,2)}${u.tar?`, tariff ${fm.$(u.tar,2)}`:""}, overhead ${fm.$(u.voh,2)})${u.cong>1?` · <b style="color:var(--bad)">over the process range, costs up ${fm.pct(u.cong-1,0)}</b>`:""} at full capacity · fixed ${fm.$(PROC[d.proc].fix)}${sw?` · retooling ${fm.$(sw)}`:""}`;};
   document.querySelectorAll("#app input,#app select").forEach(x=>x.addEventListener("input",pv));pv();
   if(st.hist.length)drawCharts();
   $("#commit").onclick=()=>{
@@ -265,7 +268,7 @@ function quarterView(){
     if(Math.abs(s-100)>.01||[d.loc.SD,d.loc.TJ,d.loc.VN].some(x=>x<0)){toast("Production mix must total 100%.");return;}
     if(!(d.price>=20&&d.price<=140)){toast("Price must be between $20 and $140.");return;}
     if(d.capChange<-(st.cap-2000)){toast("You cannot cut below 2,000 units.");return;}
-    if(!d.target||d.why.length<8){toast("Pick a target order winner and explain why.");return;}
+    if(!d.target){toast("Pick your target order winner.");return;}
     G.st=step(sc,st,d,q);const o=G.st.hist[G.st.hist.length-1].out;
     log("decision",{decision:d,result:{demand:o.demand,sales:o.sales,lost:o.lost,revenue:o.revenue,profit:o.profit,cash:o.cash,scores:o.scores,share:o.share,unitCost:o.uc.total}},q);
     modal(`<h2>Quarter ${q} results</h2><div class="grid g2">
@@ -276,6 +279,15 @@ function quarterView(){
       <tr><td>Capacity bought (cash, not expense)</td><td>−${fm.$(o.capex)}</td></tr></table>`,[{label:q<Q?"Next quarter":"Go to debrief",cls:"gold"}])
       .then(()=>{if(q<Q){G.q++;quarterView();}else debrief();});
   };
+}
+function quarterHints(q,st,e){
+  const h=["The preview updates as you type. Try a few prices and process choices and watch your cost per unit and scores before you lock in."];
+  if(st.lostFrac>.05)h.push(`Last quarter you turned away ${fm.pct(st.lostFrac,0)} of your demand. New capacity arrives one quarter after you buy it, so buy for next quarter's market.`);
+  if(q>=3&&q<=5&&(st.proc==="job"||st.proc==="batch"))h.push("The market is growing fast. Check the process table: each process works well only up to a certain volume per quarter. Past that, costs climb.");
+  if(q>=6&&st.hist.length&&st.hist[st.hist.length-1].out.sales<.7*st.cap)h.push("Demand is past its peak and you used less than 70% of capacity. Idle capacity still costs $2.50 a unit every quarter. Cutting returns 30% of its price.");
+  if(e.tariff||e.vnLT)h.push("The news changes Vietnam's cost or lead time. Look at your delivery score and cost per unit in the preview before keeping your Vietnam share.");
+  if(q===1)h.push("Start by picking the segment you want to win. Value buyers care most about price, premium buyers about quality, fast fashion about delivery, custom buyers about flexibility.");
+  return Core.hint("<ul>"+h.map(x=>`<li>${x}</li>`).join("")+"</ul>");
 }
 function histTable(){return `<table class="t"><tr><th>Qtr</th><th>Price</th><th>Process</th><th>SD/TJ/VN</th><th>Q/F/D</th><th>Demand</th><th>Sales</th><th>Unit cost</th><th>Profit</th></tr>${G.st.hist.map(h=>{const o=h.out,d=h.d;
   return `<tr><td>${o.q}</td><td>${fm.$(d.price)}</td><td>${PROC[d.proc].name}</td><td>${d.loc.SD}/${d.loc.TJ}/${d.loc.VN}</td><td>${o.scores.Q.toFixed(1)}/${o.scores.F.toFixed(1)}/${o.scores.D.toFixed(1)}</td><td>${fm.n(o.demand)}</td><td>${fm.n(o.sales)}</td><td>${fm.$(o.uc.total,2)}</td><td>${fm.$(o.profit)}</td></tr>`;}).join("")}</table>`;}
@@ -291,23 +303,17 @@ async function debrief(){
    <div class="kpi good"><div class="l">Your total profit</div><div class="v">${fm.$(me)}</div></div>
    <div class="kpi"><div class="l">Do nothing benchmark</div><div class="v">${fm.$(base)}</div></div>
    <div class="kpi blue"><div class="l">Strong benchmark</div><div class="v">${fm.$(bench)}</div></div>
-   <div class="kpi gold"><div class="l">Profit points</div><div class="v">${profitPts} / 60</div></div></div>
+   <div class="kpi gold"><div class="l">Progress toward benchmark</div><div class="v">${fm.pct(Math.max(0,frac),0)}</div></div></div>
    <div class="grid g2"><div class="card"><h3>Profit by quarter</h3><canvas class="chart" id="cP"></canvas></div><div class="card"><h3>Your share by segment</h3><canvas class="chart" id="cS"></canvas><div class="legend" id="lS"></div></div></div>
-   <div class="card" style="margin-top:16px"><h2>Debrief . answer in your own words (graded by your instructor)</h2>
-   ${[["d1","Which segment did you end up serving best, and did that match the order winner you targeted? Use your share numbers."],
-      ["d2","How did the product life cycle change the best process choice? Tie it to the product process matrix."],
-      ["d3","Describe one global shock you faced. What did you change, and was it the right call in hindsight?"],
-      ["d4","Name a trade-off you could not escape. Why could you not be best at everything?"]].map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
-   <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
+   <div id="qz" style="margin-top:16px"></div>`;
   drawCharts();
-  $("#fin").onclick=async()=>{
-    const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
-    if(!ok){toast("Write at least a full sentence for each question.");return;}
-    $("#fin").disabled=true;
-    const auto=profitPts+(G.check?G.check.pts:0);
-    const saved=await Core.finish({score:auto,scoreDetail:{profitPoints:profitPts,checkpoint:G.check?G.check.pts:0,maxAuto:72,debriefMax:28,note:"debrief graded by instructor"},
-      profit:me,benchmark:bench,doNothing:base,debrief:ans,history:G.st.hist.map(h=>({q:h.out.q,d:h.d,demand:Math.round(h.out.demand),sales:Math.round(h.out.sales),profit:Math.round(h.out.profit),scores:h.out.scores,share:h.out.share}))});
-    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief answers (28 points) are graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);
-  };
+  const sdL=LOC.SD.wage/LOC.SD.prod,vnL=LOC.VN.wage/LOC.VN.prod;
+  Core.quiz($("#qz"),[
+    {q:"The market matures and value buyers become the biggest segment. Which process best fits a high volume, standard product?",o:["Job shop","Batch","Assembly line","Hand finishing in small lots"],a:2,why:"The product process matrix pairs high volume and low variety with line flow."},
+    {q:`San Diego pays $${LOC.SD.wage} an hour and makes ${LOC.SD.prod} units per labor hour. Vietnam pays $${LOC.VN.wage.toFixed(2)} and makes ${LOC.VN.prod}. Which is true?`,
+     o:[`Vietnam labor is about ${Math.round(LOC.SD.wage/LOC.VN.wage)} times cheaper per unit`,`Labor per unit is ${fm.$(sdL,2)} versus ${fm.$(vnL,2)}, a much smaller gap than the wage gap`,"Vietnam is cheaper on every cost, including freight and lead time","Wages alone should decide where to produce"],a:1,why:"Cheap wages are not cheap labor. Divide by productivity, then add freight, lead time and quality effects."},
+    {q:"Why could you not be the best at cost, quality, flexibility and delivery all at once?",o:["The game sets random scores each quarter","Choices that help one priority hurt another, such as offshoring to cut cost but lengthening lead time","Rivals always copy your price","Quality investment has no effect"],a:1,why:"Operations strategy is about trade-offs. Pick the order winners you will compete on."}],
+    (qf)=>Core.finishGraded({perf:frac,check:G.check?G.check.pts/12:0,quiz:qf},
+      {profit:me,benchmark:bench,doNothing:base,history:G.st.hist.map(h=>({q:h.out.q,d:h.d,demand:Math.round(h.out.demand),sales:Math.round(h.out.sales),profit:Math.round(h.out.profit),scores:h.out.scores,share:h.out.share}))}));
 }
 </script></body></html>

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Triton Beer Game . Bullwhip</title>
+<title>Triton Beer Game · Bullwhip</title>
 <link rel="stylesheet" href="../assets/common.css">
 <script src="../config.js"></script><script src="../assets/common.js"></script>
 <style>
@@ -60,12 +60,12 @@ const variance=a=>{const m=a.reduce((x,y)=>x+y,0)/a.length;return a.reduce((x,y)
 const {F:fm,$,chart,log,modal,toast}=Core;
 let G={round:1,res:{},pts:{}};
 (async()=>{
-  const ctx=await Core.init("beergame","Sim 6 . Triton Beer Game");
+  const ctx=await Core.init("beergame","Sim 6 · Triton Beer Game");
   G.sc=scenario(ctx.rng);G.role=G.sc.role;
   log("scenario",{role:ROLES[G.role],d1:G.sc.d1,d2:G.sc.d2});
   briefing();
 })();
-function steps(on){const L=["Briefing","Round 1","Checkpoint","Round 2","Debrief"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function steps(on){const L=["Briefing","Round 1","Checkpoint","Round 2","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function briefing(){
   $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Triton Beer Game</h1><p>Triton Root Beer moves from a factory through a distributor and a wholesaler to the retailer at Price Center. You are the <b>${ROLES[G.role]}</b>. The other three stages are run by the computer, and they behave like typical people do. Your goal is the lowest total cost for your stage and for the whole chain.</p></div>
   <div class="grid g2"><div class="card"><h2>Rules</h2><ul>
@@ -76,6 +76,9 @@ function briefing(){
    <li>Everyone starts with 12 cases and 4 cases a week flowing everywhere.</li></ul></div>
   <div class="card gold"><h2>Two rounds</h2><p><b>Round 1</b> is the classic game. You see only your own stage.</p><p><b>Round 2</b> you pick one fix for the whole chain: share point of sale data with everyone, or cut shipping time to 1 week. Your computer partners will also get smarter.</p>
    <p class="small muted">You do not know how many weeks a round lasts. Play every week as if the game goes on.</p></div></div>
+  <div class="card" style="margin-top:16px"><h2>Tips</h2><ul><li>What you order today arrives about 3 weeks from now. Count what is already on the way (your supply line) before ordering more.</li><li>Backlog costs twice as much as inventory, but panic orders swing back as piles of stock.</li><li>Steady, moderate orders beat big swings.</li></ul>
+  <p><b>Performance</b> is your stage cost and the whole chain's cost compared with a disciplined player in your seat.</p></div>
+  ${Core.gradingBox()}
   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Start round 1</button></div>`;
   $("#go").onclick=()=>startRound(1,null);
 }
@@ -97,7 +100,7 @@ function advanceTo(){ // play the week up to the point where the player must ord
 }
 function render(){
   const s=G.s,i=G.role,v=G.view,H=s.hist,cfg=G.cfg,share=cfg.pos;
-  $("#app").innerHTML=steps(G.round===1?1:3)+`<div class="row" style="justify-content:space-between"><h2 style="margin:0;color:var(--navy)">Round ${G.round} . week ${s.t+1}</h2>
+  $("#app").innerHTML=steps(G.round===1?1:3)+`<div class="row" style="justify-content:space-between"><h2 style="margin:0;color:var(--navy)">Round ${G.round} · week ${s.t+1}</h2>
    <div class="row"><span class="pill gold">You are the ${ROLES[i]}</span>${G.round===2?`<span class="pill">${G.remedy==="pos"?"Point of sale data shared":"Shipping time cut to 1 week"}</span>`:""}<span class="pill">Your cost so far ${fm.$(s.cost[i],2)}</span></div></div>
   <div class="chain">${[3,2,1,0].map(k=>`<div class="node ${k===i?"me":""}"><b>${ROLES[k]}</b>${k===i||share?`<div class="v">${(k===i?v.inv:v.all.inv[k])} / ${(k===i?v.back:v.all.back[k])}</div><div class="small muted">inventory / backlog</div>`:`<div class="hid">? / ?</div><div class="small muted">hidden</div>`}</div>`).join("")}</div>
   ${share||i===0?`<div class="note">End customer demand this week: <b>${v.cust}</b> cases</div>`:""}
@@ -106,7 +109,7 @@ function render(){
    <div class="kpi good"><div class="l">You shipped</div><div class="v">${v.shipped}</div></div><div class="kpi ${v.back?"bad":""}"><div class="l">Inventory / backlog</div><div class="v">${v.inv} / ${v.back}</div></div></div>
    <p class="small">On order and not yet received (supply line): <b>${v.sl}</b> cases. This week's cost ${fm.$(v.cost,2)}.</p>
    <label>Your order to ${i===3?"production":"the "+ROLES[i+1]}</label><input type="number" min="0" id="o" class="ord" value="${G.my.length?G.my[G.my.length-1]:4}">
-   <label>Optional note on your thinking (saved)</label><input type="text" id="why">
+   ${beerHint(v)}
    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="gold" id="sub">Place order</button></div></div>
   <div class="card"><h3>Your history</h3><canvas class="chart" id="c1"></canvas><div class="legend" id="l1"></div>
    <div class="scroll" style="max-height:180px"><table class="t"><tr><th>Week</th><th>Order in</th><th>Received</th><th>Inventory</th><th>Backlog</th><th>Your order</th></tr>
@@ -115,11 +118,18 @@ function render(){
   $("#o").focus();
   const go=()=>{const o=Math.round(+$("#o").value);if(!(o>=0)||$("#o").value===""){toast("Enter an order of 0 or more.");return;}
     if(o>200){toast("That is more than 200 cases. Check your order.");return;}
-    const why=$("#why").value.trim();G.my.push(o);
+    G.my.push(o);
     const h=week(G.s,G.d[G.s.t],G.cfg,(k,vv)=>k===G.role?o:aiOrder(G.s,k,vv.inc,vv.cust,G.cfg,G.round===2));
-    log("order",{week:h.t+1,order:o,note:why,view:{rec:h.rec[G.role],inc:h.inc[G.role],inv:h.inv[G.role],back:h.back[G.role],cost:h.cost[G.role]},chain:{inv:h.inv,back:h.back,ord:h.ord,cust:h.cust}},`R${G.round}`);
+    log("order",{week:h.t+1,order:o,view:{rec:h.rec[G.role],inc:h.inc[G.role],inv:h.inv[G.role],back:h.back[G.role],cost:h.cost[G.role]},chain:{inv:h.inv,back:h.back,ord:h.ord,cust:h.cust}},`R${G.round}`);
     advanceTo();};
   $("#sub").onclick=go;$("#o").onkeydown=e=>{if(e.key==="Enter")go();};
+}
+function beerHint(v){
+  const L=G.cfg.orderDelay*(G.role<3?1:0)+G.cfg.shipDelay,exp=v.inc,net=v.inv-v.back,want=Math.max(0,Math.round(exp+(12-net)*.5+(exp*L-v.sl)*.5));
+  const h=[`A steady rule: order about what you expect to receive in orders, plus part of the gap to 12 cases on hand, minus part of what is already on the way. Right now that is roughly <b>${want}</b> cases.`];
+  if(v.sl>exp*(L+2))h.push(`You already have ${v.sl} cases on the way, more than ${L+2} weeks of current orders. Ordering more now will likely pile up later.`);
+  if(v.back>8)h.push("Your backlog is large. It will clear as your supply line arrives. Avoid a panic order that turns into excess stock later.");
+  return Core.hint("<ul>"+h.map(x=>`<li>${x}</li>`).join("")+"</ul>");
 }
 function endRound(){
   const r=G.round,s=G.s,i=G.role,sc=G.sc;
@@ -144,31 +154,26 @@ function endRound(){
 function checkpoint(){
   const R=G.res.r1,i=G.role;
   $("#next").innerHTML=`<div class="card gold"><h2>Checkpoint (graded, 12 points)</h2>
-   <div class="q"><div class="qt">1. The variance of customer demand was ${R.vd.toFixed(3)}. The variance of your orders was ${R.vars[i].toFixed(3)}. What is your bullwhip ratio?</div><input type="number" step="0.01" id="k1"></div>
+   <div class="q"><div class="qt">1. The variance of customer demand was ${R.vd.toFixed(3)}. The variance of your orders was ${R.vars[i].toFixed(3)}. What is your bullwhip ratio?</div><input type="number" step="0.01" id="k1">${Core.hint("Bullwhip ratio = variance of the orders you placed ÷ variance of customer demand.")}</div>
    <div class="q"><div class="qt">2. Using the orders chart, which stage had the most variable orders?</div><select id="k2"><option value="">Choose</option>${ROLES.map((r,k)=>`<option value="${k}">${r}</option>`).join("")}</select></div>
-   <div class="q"><div class="qt">3. Name two causes of what you saw and pick your fix for round 2. Why that one? (saved)</div><textarea id="k3" rows="3"></textarea></div>
    <label>Fix for round 2</label><select id="rem"><option value="">Choose</option><option value="pos">Share point of sale data with every stage</option><option value="lead">Cut shipping time from 2 weeks to 1</option></select>
    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="gold" id="sub">Start round 2</button></div></div>`;
-  $("#sub").onclick=()=>{const a={ratio:+$("#k1").value,stage:$("#k2").value,text:$("#k3").value.trim(),remedy:$("#rem").value};
-    if(!$("#k1").value||a.stage===""||a.text.length<20||!a.remedy){toast("Answer everything and pick a fix.");return;}
-    const ratio=R.vars[i]/R.vd,top=R.vars.indexOf(Math.max(...R.vars));const pts=(Math.abs(a.ratio-ratio)<=.05*ratio+.01?6:0)+(+a.stage===top?6:0);
+  $("#sub").onclick=()=>{const a={ratio:+$("#k1").value,stage:$("#k2").value,remedy:$("#rem").value};
+    if(!$("#k1").value||a.stage===""||!a.remedy){toast("Answer everything and pick a fix.");return;}
+    const ratio=R.vars[i]/R.vd,top=R.vars.indexOf(Math.max(...R.vars));const pts=(Math.abs(a.ratio-ratio)<=.08*ratio+.02?6:0)+(+a.stage===top?6:0);
     G.pts.cp=pts;log("checkpoint",{answers:a,correct:{ratio,top},pts,max:12},"checkpoint");
-    modal(`<h2>Checkpoint . ${pts} of 12</h2><p class="small">Bullwhip ratio = ${R.vars[i].toFixed(3)} ÷ ${R.vd.toFixed(3)} = ${ratio.toFixed(2)}. Most variable: ${ROLES[top]}.</p><p>Round 2 starts now with your fix in place. Demand will be different.</p>`).then(()=>startRound(2,a.remedy));};
+    modal(`<h2>Checkpoint · ${pts} of 12</h2><p class="small">Bullwhip ratio = ${R.vars[i].toFixed(3)} ÷ ${R.vd.toFixed(3)} = ${ratio.toFixed(2)}. Most variable: ${ROLES[top]}.</p><p>Round 2 starts now with your fix in place. Demand will be different.</p>`).then(()=>startRound(2,a.remedy));};
 }
 function debrief(){
   const R1=G.res.r1,R2=G.res.r2,i=G.role;const auto=(G.pts.r1||0)+(G.pts.cp||0)+(G.pts.r2||0);
-  $("#next").innerHTML=`<div class="card"><table class="t"><tr><th></th><th>Your cost</th><th>Chain cost</th><th>Your bullwhip ratio</th><th>Points</th></tr>
-   <tr><td>Round 1</td><td>${fm.$(R1.me,1)}</td><td>${fm.$(R1.chain,1)}</td><td>${(R1.vars[i]/R1.vd).toFixed(2)}</td><td>${R1.pts} / 30</td></tr>
-   <tr><td>Round 2 (${R2.remedy==="pos"?"shared data":"shorter lead time"})</td><td>${fm.$(R2.me,1)}</td><td>${fm.$(R2.chain,1)}</td><td>${(R2.vars[i]/R2.vd).toFixed(2)}</td><td>${R2.pts} / 30</td></tr></table></div>
-  <div class="card" style="margin-top:16px"><h2>Debrief (graded by your instructor)</h2>
-  ${[["d1","Did you account for your supply line when you ordered? Show a week from round 1 where ignoring it hurt you or a partner."],["d2","How much did your fix change chain cost and order variance? Why did it work (or not)?"],
-     ["d3","Which of the four causes of the bullwhip (demand signaling, batching, price swings, shortage gaming) showed up in this game?"],["d4","Give one real company practice that fights the bullwhip and explain which cause it targets."]]
-     .map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
-  <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
-  $("#fin").onclick=async()=>{const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
-    if(!ok){toast("Write at least a full sentence for each question.");return;}
-    $("#fin").disabled=true;
-    const saved=await Core.finish({score:auto,scoreDetail:{round1:G.pts.r1,checkpoint:G.pts.cp,round2:G.pts.r2,maxAuto:72,debriefMax:28},role:ROLES[i],round1:R1,round2:R2,debrief:ans});
-    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief (28 points) is graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);};
+  $("#next").innerHTML=`<div class="card"><table class="t"><tr><th></th><th>Your cost</th><th>Chain cost</th><th>Your bullwhip ratio</th><th>Performance</th></tr>
+   <tr><td>Round 1</td><td>${fm.$(R1.me,1)}</td><td>${fm.$(R1.chain,1)}</td><td>${(R1.vars[i]/R1.vd).toFixed(2)}</td><td>${fm.pct(R1.pts/30,0)}</td></tr>
+   <tr><td>Round 2 (${R2.remedy==="pos"?"shared data":"shorter lead time"})</td><td>${fm.$(R2.me,1)}</td><td>${fm.$(R2.chain,1)}</td><td>${(R2.vars[i]/R2.vd).toFixed(2)}</td><td>${fm.pct(R2.pts/30,0)}</td></tr></table></div>
+  <div id="qz" style="margin-top:16px"></div>`;
+  Core.quiz($("#qz"),[
+    {q:"Customer demand stepped up once and then stayed flat, yet the factory's orders swung wildly. What is this called?",o:["The bullwhip effect","Economies of scale","The tracking signal","Risk pooling"],a:0,why:"Order swings grow as you move upstream away from the customer."},
+    {q:"Which ordering habit makes the bullwhip worse?",o:["Counting cases already on the way before ordering","Ignoring the supply line and ordering again because the shelf still looks empty","Ordering about what customers buy","Sharing sales data with suppliers"],a:1,why:"Players who forget what is already on order over-order, then get flooded when it all arrives."},
+    {q:"Why does sharing point of sale data reduce the bullwhip?",o:["It lowers holding cost per case","Every stage plans from real customer demand instead of guessing from the orders it receives","It removes all lead time","It forces everyone to order the same amount"],a:1,why:"Upstream stages no longer read their customer's order swings as changes in real demand."}],
+    (qf)=>Core.finishGraded({perf:((G.pts.r1||0)+(G.pts.r2||0))/60,check:(G.pts.cp||0)/12,quiz:qf},{role:ROLES[i],round1:R1,round2:R2}));
 }
 </script></body></html>

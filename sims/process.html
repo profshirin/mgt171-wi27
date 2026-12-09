@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Triton Biolab . Process analysis</title>
+<title>Triton Biolab · Process analysis</title>
 <link rel="stylesheet" href="../assets/common.css">
 <script src="../config.js"></script><script src="../assets/common.js"></script>
 <style>
@@ -117,28 +117,31 @@ function doNothing(sc){const st=initState(sc);advance(sc,st,LAST_DAY,null);retur
 const {F:fm,$,chart,log,modal,toast}=Core;
 let G={running:false,speed:2,phase:0};
 (async()=>{
-  const ctx=await Core.init("process","Sim 2 . Triton Biolab");
+  const ctx=await Core.init("process","Sim 2 · Triton Biolab");
   G.sc=scenario(ctx.rng);G.st=initState(G.sc);
   advance(G.sc,G.st,START_DAY,null);
   log("scenario",{peak:G.sc.peak,end:G.sc.end});
   briefing();
 })();
-function steps(on){const L=["Briefing","Days 50 to 100","Checkpoint","Days 100 to 250","Days 250 to 300 (locked)","Debrief"];
+function steps(on){const L=["Briefing","Days 50 to 100","Checkpoint","Days 100 to 250","Days 250 to 300 (locked)","Results and quiz"];
   return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function briefing(){
   $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Triton Biolab</h1><p>You run a lab that tests water samples for San Diego beach agencies. Each order is 60 test kits. Orders flow Prep → Assay → Analysis → Assay again. The lab has run for 50 days. You take over on day 50 and manage until day 250. After day 250 your settings are locked and the lab runs on its own to day 300. Your score is your cash on day 300.</p></div>
   <div class="grid g2"><div class="card"><h2>The process</h2>
    <div class="flow"><div class="st"><b>Kits</b><br>stock</div><span class="arr">→</span><div class="st"><b>S1 Prep</b><br>${fm.$(STN.S1.cost)}</div><span class="arr">→</span><div class="st"><b>S2 Assay</b><br>${fm.$(STN.S2.cost)}</div><span class="arr">→</span><div class="st"><b>S3 Analysis</b><br>${fm.$(STN.S3.cost)}</div><span class="arr">→</span><div class="st"><b>S2 Assay</b><br>step 4</div></div>
    <table class="t" style="margin-top:10px"><tr><th>Step</th><th>Setup per lot (hours)</th><th>Hours per kit</th></tr>
-   <tr><td>1 . S1 Prep</td><td>${TIME.S1.s}</td><td>${TIME.S1.r}</td></tr><tr><td>2 . S2 Assay</td><td>${TIME.S2a.s}</td><td>${TIME.S2a.r}</td></tr>
-   <tr><td>3 . S3 Analysis</td><td>${TIME.S3.s}</td><td>${TIME.S3.r}</td></tr><tr><td>4 . S2 Assay again</td><td>${TIME.S2b.s}</td><td>${TIME.S2b.r}</td></tr></table>
+   <tr><td>1 · S1 Prep</td><td>${TIME.S1.s}</td><td>${TIME.S1.r}</td></tr><tr><td>2 · S2 Assay</td><td>${TIME.S2a.s}</td><td>${TIME.S2a.r}</td></tr>
+   <tr><td>3 · S3 Analysis</td><td>${TIME.S3.s}</td><td>${TIME.S3.r}</td></tr><tr><td>4 · S2 Assay again</td><td>${TIME.S2b.s}</td><td>${TIME.S2b.r}</td></tr></table>
    <p class="small muted">Times vary ±30% at random. Machines run 24 hours a day. Machines sell back for ${fm.$(RETIRE)}. You can only buy a machine with cash on hand. Cash earns 10% a year.</p></div>
   <div class="card gold"><h2>Your levers</h2><ul>
-   <li><b>Machines</b> at each station.</li><li><b>Lot size</b> . split each order of 60 kits into 1, 2, 3 or 4 lots. Smaller lots flow faster but need more setups.</li>
-   <li><b>Priority at S2</b> . first in first out, step 2 first, or step 4 first.</li>
-   <li><b>Contract</b> for new orders.</li><li><b>Kit ordering</b> . reorder point and order quantity. Kits cost ${fm.$(KIT_COST)} each plus ${fm.$(KIT_FIXED)} per order and arrive in ${KIT_LT} days. Orders with no kits wait.</li></ul>
+   <li><b>Machines</b> at each station.</li><li><b>Lot size</b> · split each order of 60 kits into 1, 2, 3 or 4 lots. Smaller lots flow faster but need more setups.</li>
+   <li><b>Priority at S2</b> · first in first out, step 2 first, or step 4 first.</li>
+   <li><b>Contract</b> for new orders.</li><li><b>Kit ordering</b> · reorder point and order quantity. Kits cost ${fm.$(KIT_COST)} each plus ${fm.$(KIT_FIXED)} per order and arrive in ${KIT_LT} days. Orders with no kits wait.</li></ul>
    <table class="t"><tr><th>Contract</th><th>Price</th><th>Quoted lead time</th><th>Pays zero at</th></tr>${Object.values(CONTRACTS).map(c=>`<tr><td>${c.name}</td><td>${fm.$(c.price)}</td><td>${c.quote} days</td><td>${c.max} days</td></tr>`).join("")}</table>
    <p class="small muted">Revenue falls in a straight line between the quoted lead time and the zero point. Lead time runs from order arrival to completion of its last lot, including any wait for kits.</p></div></div>
+  <div class="card" style="margin-top:16px"><h2>Tips</h2><ul><li>Find the bottleneck first. It is the station with the highest load compared with its machines.</li><li>Demand keeps rising until about day 150. Machines take cash, so buy before queues explode, not after.</li><li>Little's Law links the numbers you will watch: orders in the lab = completion rate × lead time.</li><li>Faster contracts pay more but pay nothing if you miss their deadline.</li></ul>
+  <p><b>Performance</b> is your cash on day 300 compared with a do nothing plan and a strong benchmark plan on your same demand.</p></div>
+  ${Core.gradingBox()}
   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Take over the lab</button></div>`;
   $("#go").onclick=()=>{G.phase=1;G.stopAt=100;game();};
 }
@@ -160,7 +163,7 @@ function game(){
      <div><label>Kit order quantity</label><input type="number" id="oq" step="60" min="0"></div>
      <div style="align-self:end"><button id="apply" class="gold">Apply settings</button></div></div>
     <p class="small muted" id="lockNote">${G.phase>=4?"Settings are locked. The lab runs on its own to day 300.":"Machines change right away. Other settings apply when you press Apply."}</p></div>
-   <div class="card"><h2>Live floor</h2><div class="flow" id="floor"></div>
+   <div class="card"><h2>Live floor</h2><div class="flow" id="floor"></div><div id="hints"></div>
     <label>Chart</label><select id="metric">
      <option value="arr">Orders arriving per day</option><option value="lt">Average lead time (days)</option><option value="util">Utilization by station</option>
      <option value="q">Lots waiting by station (daily average)</option><option value="rev">Revenue per order</option><option value="kits">Kit inventory</option><option value="cash">Cash</option><option value="wip">Orders in the lab (WIP)</option></select>
@@ -203,6 +206,14 @@ function render(){
    <div class="kpi ${st.kitWait.length?"bad":""}"><div class="l">Kits on hand</div><div class="v">${fm.n(st.kits)}${st.onOrder?` <span class="small muted">+${st.onOrder} due</span>`:""}</div></div>`;
   ["S1","S2","S3"].forEach(s=>{const e=$("#m_"+s);if(e)e.textContent=st.m[s]+" machine"+(st.m[s]>1?"s":"");});
   $("#floor").innerHTML=`<div class="st"><b>Waiting for kits</b><div class="qn">${st.kitWait.length}</div>orders</div><span class="arr">→</span>`+["S1","S2","S3"].map(s=>`<div class="st"><b>${s}</b><div class="qn">${st.q[s].length}</div>lots waiting<br><span class="small">${st.busy[s].length}/${st.m[s]} busy</span></div>`).join('<span class="arr">→</span>');
+  if(G._hintDay!==st.day){G._hintDay=st.day;const h=[],u=s=>avg(d=>d.util[s]);
+    ["S1","S2","S3"].forEach(s=>{if(u(s)>.9)h.push(`${s} has been more than 90% busy for 5 days. Queues grow fast near 100%. Think about another machine or a different lot size.`);});
+    if(st.kitWait.length||st.kits<st.pol.rop*.5)h.push("Kits are running low. Orders without kits wait, and that wait counts in lead time. Your reorder point should cover demand during the 4 day kit lead time.");
+    const lt=avg(d=>d.lt),C=CONTRACTS[st.pol.contract];if(lt!=null&&lt>C.quote)h.push(`Your lead time (${lt.toFixed(2)} days) is past the ${C.name} quote of ${C.quote} days, so you lose revenue on every order.`);
+    if(lt!=null&&st.pol.contract<3&&lt<CONTRACTS[st.pol.contract+1].quote*.8)h.push(`Your lead time is short enough for the ${CONTRACTS[st.pol.contract+1].name} contract, which pays ${fm.$(CONTRACTS[st.pol.contract+1].price)} an order.`);
+    if(st.day>=200&&G.phase<4)h.push("After day 250 your settings lock while demand falls. Extra machines then only sit idle, but selling returns just $10,000.");
+    if(!h.length)h.push("Watch the utilization chart. The station closest to 100% is your bottleneck.");
+    const wasOpen=!!($("#hints details")&&$("#hints details").open);$("#hints").innerHTML=Core.hint("<ul>"+h.map(x=>`<li>${x}</li>`).join("")+"</ul>");if(wasOpen)$("#hints details").open=true;}
   const x=D.map(d=>d.day),m=$("#metric").value;let ser;
   if(m==="arr")ser=[{name:"Orders arriving",data:D.map(d=>d.arr),points:true,width:1}];
   else if(m==="lt")ser=[{name:"Lead time",data:D.map(d=>d.lt)}];
@@ -226,25 +237,24 @@ function checkpoint(){
   $("#app").innerHTML=steps(2)+`<div class="card"><h2>Checkpoint on day 100 (graded)</h2>
   <p>Data for days 90 to 99:</p>
   <table class="t" style="max-width:640px"><tr><th>Day</th><th>Completed orders</th><th>Average orders in lab (WIP)</th></tr>${D.map(d=>`<tr><td>${d.day}</td><td>${d.comp}</td><td>${d.wip.toFixed(2)}</td></tr>`).join("")}</table>
-  <div class="q"><div class="qt">1. Use Little's Law to estimate the average lead time (days) over these 10 days.</div><input type="number" step="0.01" id="k1"></div>
+  <div class="q"><div class="qt">1. Use Little's Law to estimate the average lead time (days) over these 10 days.</div><input type="number" step="0.01" id="k1">${Core.hint("Average the 10 completion counts to get throughput (orders per day) and average the 10 WIP values. Lead time = WIP ÷ throughput.")}</div>
   <div class="q"><div class="qt">2. Market research says demand will level off near ${peak} orders a day. With <b>one lot per order</b>, how many machines does each station need so that utilization stays at or below 100%? (Use the setup and per kit times. S2 does steps 2 and 4.)</div>
-   <div class="grid g3"><div><label>S1</label><input type="number" id="k2a"></div><div><label>S2</label><input type="number" id="k2b"></div><div><label>S3</label><input type="number" id="k2c"></div></div></div>
-  <div class="q"><div class="qt">3. If you split each order into 3 lots instead, how many hours of S1 time does one order need?</div><input type="number" step="0.01" id="k3"></div>
-  <div class="q"><div class="qt">4. Your plan for days 100 to 250, and why (saved for grading).</div><textarea id="k4" rows="3"></textarea></div>
+   <div class="grid g3"><div><label>S1</label><input type="number" id="k2a"></div><div><label>S2</label><input type="number" id="k2b"></div><div><label>S3</label><input type="number" id="k2c"></div></div>${Core.hint("Hours one order needs at a station = setup + 60 × hours per kit. Multiply by orders a day, divide by 24 hours a machine works, and round up.")}</div>
+  <div class="q"><div class="qt">3. If you split each order into 3 lots instead, how many hours of S1 time does one order need?</div><input type="number" step="0.01" id="k3">${Core.hint("Each lot needs its own setup. Three lots means 3 setups, but the 60 kits still take the same time in total.")}</div>
   <div class="row" style="justify-content:flex-end"><button class="gold" id="sub">Submit and continue</button></div></div>`;
   $("#sub").onclick=()=>{
-    const a={lt:+$("#k1").value,S1:+$("#k2a").value,S2:+$("#k2b").value,S3:+$("#k2c").value,h3:+$("#k3").value,plan:$("#k4").value.trim()};
-    if(!$("#k1").value||!$("#k3").value||a.plan.length<20){toast("Answer every question.");return;}
+    const a={lt:+$("#k1").value,S1:+$("#k2a").value,S2:+$("#k2b").value,S3:+$("#k2c").value,h3:+$("#k3").value};
+    if(!$("#k1").value||!$("#k3").value||!$("#k2a").value||!$("#k2b").value||!$("#k2c").value){toast("Answer every question.");return;}
     const need=s=>Math.ceil(peak*(s==="S1"?TIME.S1.s+60*TIME.S1.r:s==="S2"?TIME.S2a.s+TIME.S2b.s+60*(TIME.S2a.r+TIME.S2b.r):TIME.S3.s+60*TIME.S3.r)/24-1e-9);
     const r={lt:WIP/TH,S1:need("S1"),S2:need("S2"),S3:need("S3"),h3:3*TIME.S1.s+60*TIME.S1.r};
-    let pts=0;if(Math.abs(a.lt-r.lt)<=Math.max(.05,.05*r.lt))pts+=4;["S1","S2","S3"].forEach(s=>{if(a[s]===r[s])pts+=2;});if(Math.abs(a.h3-r.h3)<.02)pts+=2;
+    let pts=0;if(Math.abs(a.lt-r.lt)<=Math.max(.08,.08*r.lt))pts+=4;["S1","S2","S3"].forEach(s=>{if(a[s]===r[s])pts+=2;});if(Math.abs(a.h3-r.h3)<.05)pts+=2;
     G.check={answers:a,correct:r,pts,max:12};log("checkpoint",G.check,"day100");
     modal(`<h2>Checkpoint saved</h2><p>You scored <b>${pts} of 12</b>.</p><p class="small">Little's Law: lead time = WIP ÷ throughput = ${WIP.toFixed(2)} ÷ ${TH.toFixed(2)} = <b>${r.lt.toFixed(2)} days</b>. Machines needed at ${peak}/day: S1 ${r.S1}, S2 ${r.S2}, S3 ${r.S3}. Three lots need ${r.h3.toFixed(2)} S1 hours per order.</p>`)
      .then(()=>{G.phase=3;G.stopAt=LOCK_DAY;game();});
   };
 }
 async function debrief(){
-  const st=G.st;$("#app").innerHTML=steps(5)+`<div class="card"><h2>Scoring your lab . running benchmarks…</h2></div>`;
+  const st=G.st;$("#app").innerHTML=steps(5)+`<div class="card"><h2>Scoring your lab · running benchmarks…</h2></div>`;
   await new Promise(r=>setTimeout(r,50));
   const b=benchmark(G.sc),base=doNothing(G.sc);
   const frac=Math.max(0,Math.min(1,(st.cash-base)/((b.cash-base)||1)));const pts=Math.round(60*frac);
@@ -253,23 +263,17 @@ async function debrief(){
    <div class="kpi good"><div class="l">Your cash day 300</div><div class="v">${fm.$(st.cash)}</div></div>
    <div class="kpi"><div class="l">Do nothing</div><div class="v">${fm.$(base)}</div></div>
    <div class="kpi blue"><div class="l">Strong benchmark</div><div class="v">${fm.$(b.cash)}</div></div>
-   <div class="kpi gold"><div class="l">Cash points</div><div class="v">${pts} / 60</div></div></div>
+   <div class="kpi gold"><div class="l">Progress toward benchmark</div><div class="v">${fm.pct(frac,0)}</div></div></div>
   <div class="grid g2"><div class="card"><h3>Lead time</h3><canvas class="chart" id="c1"></canvas></div><div class="card"><h3>Utilization</h3><canvas class="chart" id="c2"></canvas><div class="legend" id="l2"></div></div></div>
-  <div class="card" style="margin-top:16px"><h2>Debrief (graded by your instructor)</h2>
-  ${[["d1","Which station was your bottleneck, and when? Show it with utilization or queue data."],["d2","How did lot size affect your lead time and your capacity? Use numbers."],
-     ["d3","Pick one day after day 100 and check Little's Law with your own data (WIP, throughput, lead time)."],["d4","What would you do differently, especially around the day 250 lock?"]]
-     .map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
-  <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
+  <div id="qz" style="margin-top:16px"></div>`;
   chart($("#c1"),{series:[{name:"Lead time",data:D.map(d=>d.lt)}],x:D.map(d=>d.day),vlines:[{x:START_DAY,label:"start"},{x:LOCK_DAY,label:"lock",color:"#c62828"}]});
   chart($("#c2"),{series:["S1","S2","S3"].map(s=>({name:s,data:D.map(d=>d.util[s])})),x:D.map(d=>d.day),ymin:0,ymax:1.05,legendEl:$("#l2")});
-  $("#fin").onclick=async()=>{
-    const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
-    if(!ok){toast("Write at least a full sentence for each question.");return;}
-    $("#fin").disabled=true;const auto=pts+(G.check?G.check.pts:0);
-    const saved=await Core.finish({score:auto,scoreDetail:{cashPoints:pts,checkpoint:G.check?G.check.pts:0,maxAuto:72,debriefMax:28},cash:st.cash,benchmark:b,doNothing:base,debrief:ans,
+  Core.quiz($("#qz"),[
+    {q:"The lab averages 24 orders inside and completes 12 orders a day. What is the average lead time?",o:["0.5 days","2 days","12 days","288 days"],a:1,why:"Little's Law: lead time = WIP ÷ throughput = 24 ÷ 12 = 2 days."},
+    {q:"Splitting each order into more, smaller lots usually…",o:["shortens lead time but uses more capacity on setups","raises capacity and lowers lead time with no downside","has no effect on a station with a setup time","only matters at the last station"],a:0,why:"Smaller lots move through faster, but every lot needs its own setup, which eats capacity at the bottleneck."},
+    {q:"Which station is the bottleneck?",o:["The station with the most machines","The station with the highest utilization (load compared with capacity)","Always the first station","The station with the cheapest machine"],a:1,why:"The bottleneck is the resource with the least spare capacity. It sets the pace of the whole process."}],
+    (qf)=>Core.finishGraded({perf:frac,check:G.check?G.check.pts/12:0,quiz:qf},{cash:st.cash,benchmark:b,doNothing:base,
       days:D.map(d=>[d.day,d.arr,d.comp,d.lt==null?null:+d.lt.toFixed(3),Math.round(d.rev),+d.util.S1.toFixed(3),+d.util.S2.toFixed(3),+d.util.S3.toFixed(3),+d.wip.toFixed(2),d.kits,d.m.S1,d.m.S2,d.m.S3,Math.round(d.cash)]),
-      daysColumns:"day,arrivals,completed,avgLeadTime,revenue,utilS1,utilS2,utilS3,avgWIP,kits,mS1,mS2,mS3,cash"});
-    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief (28 points) is graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);
-  };
+      daysColumns:"day,arrivals,completed,avgLeadTime,revenue,utilS1,utilS2,utilS3,avgWIP,kits,mS1,mS2,mS3,cash"}));
 }
 </script></body></html>
