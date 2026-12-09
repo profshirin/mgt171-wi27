@@ -1,6 +1,6 @@
 # MGT 171 operations simulations
 
-Six browser simulations for MGT 171 in the UC San Diego theme. Plain HTML and JavaScript with no build step and no outside libraries, so GitHub Pages hosts it for free and it loads fast.
+Seven browser simulations for MGT 171 in the UC San Diego theme. Plain HTML and JavaScript with no build step and no outside libraries, so GitHub Pages hosts it for free and it loads fast.
 
 | Sim | File | Chapter | Time for students |
 |---|---|---|---|
@@ -10,6 +10,7 @@ Six browser simulations for MGT 171 in the UC San Diego theme. Plain HTML and Ja
 | Price Center Coffee (forecasting) | sims/forecasting.html | 4 | 60 to 75 min |
 | Campus Pharmacy and Sun God (stochastic inventory) | sims/inventory.html | 6 | 60 min |
 | Triton Beer Game (bullwhip) | sims/beergame.html | 8 | 45 min |
+| Scripps Print and Bind (job scheduling) | sims/scheduling.html | 7 | 45 to 60 min |
 
 ## Setup (about 10 minutes, once)
 
@@ -40,7 +41,7 @@ Each simulation opens and closes on the times in `schedule.json` (San Diego time
 * To test outside the window, add `?preview=` plus the `previewKey` from `schedule.json` to a simulation link, for example `sims/strategy.html?preview=shirin-preview`. Preview attempts are marked "preview" in the Summary tab. Anyone can read `schedule.json`, so this key only keeps honest students out.
 
 ## What gets saved
-Every simulation writes to its own tab (strategy, process, quality, forecasting, inventory, beergame). Each row has the time, student ID, name, section, attempt number, session id, event and full data as JSON. Saved events include
+Every simulation writes to its own tab (strategy, process, quality, forecasting, inventory, beergame, scheduling). Each row has the time, student ID, name, section, attempt number, session id, event and full data as JSON. Saved events include
 
 * sign in with browser and screen details
 * the student's scenario (hidden events, demand parameters)
