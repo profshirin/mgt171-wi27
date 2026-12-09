@@ -1,0 +1,220 @@
+/* MGT 171 simulations . shared core
+   login, seeded randomness, full event logging to Google Sheets, anti copy, charts */
+(function(){
+"use strict";
+const CFG = window.SIM_CONFIG || {SHEET_URL:"",COURSE:"MGT 171",CLASS_CODE:""};
+const $ = (s,r=document)=>r.querySelector(s);
+const el = (tag,attrs={},html="")=>{const e=document.createElement(tag);for(const k in attrs)e.setAttribute(k,attrs[k]);e.innerHTML=html;return e;};
+
+/* ---------- random ---------- */
+function hash(str){let h=1779033703^str.length;for(let i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19;}
+  return function(){h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);return (h^=h>>>16)>>>0;}();}
+function RNG(seedStr){
+  let a=hash(String(seedStr));
+  const r=()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  r.uniform=(lo,hi)=>lo+(hi-lo)*r();
+  r.int=(lo,hi)=>Math.floor(lo+(hi-lo+1)*r());
+  r.normal=(m=0,s=1)=>{let u=0,v=0;while(u===0)u=r();while(v===0)v=r();return m+s*Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
+  r.exp=(mean)=>-mean*Math.log(1-r());
+  r.poisson=(lam)=>{if(lam>40)return Math.max(0,Math.round(r.normal(lam,Math.sqrt(lam))));let L=Math.exp(-lam),k=0,p=1;do{k++;p*=r();}while(p>L);return k-1;};
+  r.pick=(arr)=>arr[Math.floor(r()*arr.length)];
+  r.shuffle=(arr)=>{const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  return r;
+}
+
+/* ---------- stats helpers ---------- */
+const St = {
+  sum:a=>a.reduce((s,x)=>s+x,0),
+  mean:a=>a.length?St.sum(a)/a.length:0,
+  sd:a=>{if(a.length<2)return 0;const m=St.mean(a);return Math.sqrt(St.sum(a.map(x=>(x-m)**2))/(a.length-1));},
+  variance:a=>St.sd(a)**2,
+  phi:z=>Math.exp(-z*z/2)/Math.sqrt(2*Math.PI),
+  Phi:z=>{const t=1/(1+0.2316419*Math.abs(z));const d=0.3989423*Math.exp(-z*z/2);let p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-p:p;},
+  invPhi:p=>{if(p<=0)return -8;if(p>=1)return 8;const a=[-39.6968302866538,220.946098424521,-275.928510446969,138.357751867269,-30.6647980661472,2.50662827745924],
+    b=[-54.4760987982241,161.585836858041,-155.698979859887,66.8013118877197,-13.2806815528857],c=[-7.78489400243029e-3,-0.322396458041136,-2.40075827716184,-2.54973253934373,4.37466414146497,2.93816398269878],
+    d=[7.78469570904146e-3,0.32246712907004,2.445134137143,3.75440866190742],pl=0.02425;let q,r;
+    if(p<pl){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+    if(p<=1-pl){q=p-0.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);}
+    q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);},
+  loss:z=>St.phi(z)-z*(1-St.Phi(z)) // standard normal loss function
+};
+
+/* ---------- formatting ---------- */
+const F = {
+  n:(x,d=0)=>(x==null||isNaN(x))?"–":Number(x).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}),
+  $:(x,d=0)=>(x==null||isNaN(x))?"–":(x<0?"−$":"$")+Math.abs(x).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}),
+  pct:(x,d=1)=>(x==null||isNaN(x))?"–":(100*x).toFixed(d)+"%",
+  k:(x)=>Math.abs(x)>=1e6?(x/1e6).toFixed(2)+"M":Math.abs(x)>=1e3?(x/1e3).toFixed(1)+"k":Number.isInteger(x)?F.n(x):Math.abs(x)>=10?F.n(x,1):F.n(x,2)
+};
+
+/* ---------- logging ---------- */
+const S = {student:null,sim:null,attempt:1,session:null,seq:0,tabLeaves:0,blocked:0,secondsAway:0,t0:Date.now()};
+const OUTBOX_KEY="mgt171_outbox";
+function outbox(){try{return JSON.parse(localStorage.getItem(OUTBOX_KEY)||"[]");}catch(e){return[];}}
+function saveOutbox(a){try{localStorage.setItem(OUTBOX_KEY,JSON.stringify(a));}catch(e){}}
+function setSync(state,txt){const d=$("#syncDot");if(d){d.className="sync "+state;d.title=txt||state;}}
+function log(event,data={},round=""){
+  if(!S.student)return;
+  if(event.startsWith("blocked_"))S.blocked++;
+  if(event==="tab_hidden")S.tabLeaves++;
+  if(event==="tab_return")S.secondsAway+=data.secondsAway||0;
+  const row={ts:new Date().toISOString(),pid:S.student.pid,name:S.student.name,section:S.student.section,
+    sim:S.sim,attempt:S.attempt,session:S.session,seq:++S.seq,event,round:String(round),data:JSON.stringify(data)};
+  const ob=outbox();ob.push(row);saveOutbox(ob);setSync("wait","unsent rows: "+ob.length);
+  scheduleFlush();
+}
+let flushTimer=null,flushing=false;
+function scheduleFlush(ms=2500){if(flushTimer)return;flushTimer=setTimeout(()=>{flushTimer=null;flush();},ms);}
+async function flush(){
+  if(flushing)return; const ob=outbox(); if(!ob.length){setSync("ok","all saved");return true;}
+  if(!CFG.SHEET_URL){setSync("err","No sheet URL set in config.js . saved in this browser only");return false;}
+  flushing=true; const batch=ob.slice(0,60);
+  try{
+    await fetch(CFG.SHEET_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({rows:batch})});
+    const rest=outbox().filter(r=>!batch.some(b=>b.session===r.session&&b.seq===r.seq&&b.pid===r.pid));
+    saveOutbox(rest); flushing=false;
+    if(rest.length){scheduleFlush(400);setSync("wait","sending");} else setSync("ok","all saved");
+    return true;
+  }catch(e){flushing=false;setSync("err","offline . will retry");scheduleFlush(8000);return false;}
+}
+function beacon(){const ob=outbox();if(!ob.length||!CFG.SHEET_URL||!navigator.sendBeacon)return;
+  try{navigator.sendBeacon(CFG.SHEET_URL,new Blob([JSON.stringify({rows:ob.slice(0,60)})],{type:"text/plain"}));}catch(e){}}
+
+/* ---------- integrity: anti copy, paste block, focus tracking ---------- */
+function guard(){
+  const isField=t=>t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT");
+  ["copy","cut","contextmenu","dragstart"].forEach(ev=>document.addEventListener(ev,e=>{
+    e.preventDefault(); if(ev!=="contextmenu"&&ev!=="dragstart")log("blocked_"+ev,{});
+  }));
+  document.addEventListener("selectstart",e=>{if(!isField(e.target))e.preventDefault();});
+  document.addEventListener("paste",e=>{
+    if(e.target&&e.target.tagName==="TEXTAREA"){e.preventDefault();toast("Pasting is turned off. Type your answer.");log("blocked_paste",{field:e.target.id||""});}
+  });
+  document.addEventListener("keydown",e=>{
+    const k=(e.key||"").toLowerCase(),mod=e.ctrlKey||e.metaKey;
+    if((mod&&["c","x","a","p","s","u"].includes(k)&&!isField(e.target))||k==="printscreen"||(mod&&e.shiftKey&&["i","j","c","s","4","3"].includes(k))||k==="f12"){
+      e.preventDefault();log("blocked_key",{key:(mod?"mod+":"")+(e.shiftKey?"shift+":"")+k});
+    }
+  });
+  let away=null;
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){away=Date.now();log("tab_hidden",{});beacon();}
+    else if(away){log("tab_return",{secondsAway:Math.round((Date.now()-away)/1000)});away=null;}
+  });
+  window.addEventListener("pagehide",()=>{log("page_exit",{});beacon();});
+}
+function watermark(){
+  const w=el("div",{class:"watermark"});
+  const t=(S.student.name+" . "+S.student.pid+" ").repeat(1);
+  w.innerHTML=Array(60).fill("<span>"+t.replace(/</g,"")+"</span>").join("");
+  document.body.appendChild(w);
+}
+
+/* ---------- UI ---------- */
+function toast(msg,ms=2600){const t=el("div",{class:"toast"},msg);document.body.appendChild(t);setTimeout(()=>t.remove(),ms);}
+function modal(html,buttons=[{label:"OK",cls:"gold"}]){
+  return new Promise(res=>{
+    const o=el("div",{class:"overlay"});const m=el("div",{class:"modal"},html);
+    const row=el("div",{class:"row",style:"justify-content:flex-end;margin-top:16px"});
+    buttons.forEach((b,i)=>{const x=el("button",{class:b.cls||""},b.label);x.onclick=()=>{o.remove();res(i);};row.appendChild(x);});
+    m.appendChild(row);o.appendChild(m);document.body.appendChild(o);
+  });
+}
+function header(title){
+  const h=el("header",{class:"top"},
+    `<a href="../index.html" style="text-decoration:none;color:#fff" class="brand">UC San Diego <b>RADY</b></a>
+     <div class="title">${title}</div>
+     <div class="who" id="who">${CFG.COURSE}</div>`);
+  document.body.prepend(h);
+}
+function login(){
+  return new Promise(res=>{
+    let saved=null;try{saved=JSON.parse(localStorage.getItem("mgt171_student")||"null");}catch(e){}
+    const o=el("div",{class:"overlay"});
+    const m=el("div",{class:"modal"},`
+      <h2>Sign in to start</h2>
+      <p class="muted small">Your name and PID are saved with every decision you make. Your scenario is generated from your PID, so it is different from your classmates'.</p>
+      <label>Full name</label><input id="lgName" type="text" value="${saved?saved.name:""}">
+      <label>PID (starts with A)</label><input id="lgPid" type="text" placeholder="A12345678" value="${saved?saved.pid:""}">
+      <label>Section</label><select id="lgSec"><option>A01</option><option>A02</option><option>A03</option><option>A04</option></select>
+      ${CFG.CLASS_CODE?'<label>Class code (from your instructor)</label><input id="lgCode" type="text">':""}
+      <p class="small muted" style="margin-top:12px">Copying, printing and pasting are turned off. Leaving this tab is recorded. Use only your own reasoning, your notes and a calculator.</p>
+      <p id="lgErr" class="small" style="color:var(--bad)"></p>
+      <div class="row" style="justify-content:flex-end"><button class="gold" id="lgGo">Start</button></div>`);
+    o.appendChild(m);document.body.appendChild(o);
+    if(saved)$("#lgSec",m).value=saved.section;
+    $("#lgGo",m).onclick=()=>{
+      const name=$("#lgName",m).value.trim(),pid=$("#lgPid",m).value.trim().toUpperCase(),section=$("#lgSec",m).value;
+      if(name.split(/\s+/).length<2){$("#lgErr",m).textContent="Enter your first and last name.";return;}
+      if(!/^A\d{8}$/.test(pid)){$("#lgErr",m).textContent="PID should look like A12345678.";return;}
+      if(CFG.CLASS_CODE&&$("#lgCode",m).value.trim().toUpperCase()!==CFG.CLASS_CODE.toUpperCase()){$("#lgErr",m).textContent="Class code is not correct.";return;}
+      const st={name,pid,section};localStorage.setItem("mgt171_student",JSON.stringify(st));o.remove();res(st);
+    };
+  });
+}
+async function init(simId,title){
+  S.sim=simId; header(title); guard();
+  S.student=await login();
+  const ak="mgt171_attempt_"+simId+"_"+S.student.pid;
+  S.attempt=(+localStorage.getItem(ak)||0)+1; localStorage.setItem(ak,S.attempt);
+  S.session=simId+"-"+S.student.pid+"-"+Date.now().toString(36);
+  $("#who").innerHTML=`${S.student.name} . ${S.student.pid} . attempt ${S.attempt}<span id="syncDot" class="sync"></span>`;
+  watermark();
+  log("start",{userAgent:navigator.userAgent,screen:screen.width+"x"+screen.height,tz:Intl.DateTimeFormat().resolvedOptions().timeZone});
+  flush(); setInterval(flush,15000);
+  return {student:S.student,attempt:S.attempt,seed:S.student.pid+"|"+simId+"|"+S.attempt,rng:RNG(S.student.pid+"|"+simId+"|"+S.attempt)};
+}
+async function finish(summary){
+  summary.integrity={tabLeaves:S.tabLeaves,secondsAway:S.secondsAway,blocked:S.blocked,minutesOnTask:+((Date.now()-S.t0)/60000).toFixed(1)};
+  log("final",summary,"final");
+  const ok=await flush(); await new Promise(r=>setTimeout(r,600)); await flush();
+  return ok;
+}
+
+/* ---------- charts (canvas, no libraries) ---------- */
+const COLORS=["#182B49","#C69214","#00629B","#00C6D7","#c62828","#2e7d32","#6a1b9a","#ef6c00"];
+function nice(lo,hi,n=5){if(lo===hi){hi=lo+1;lo=lo-1;}const span=hi-lo,step0=span/n,mag=Math.pow(10,Math.floor(Math.log10(step0))),
+  err=step0/mag,step=(err>=7.5?10:err>=3.5?5:err>=1.5?2:1)*mag;return{lo:Math.floor(lo/step)*step,hi:Math.ceil(hi/step)*step,step};}
+function chart(cv,o){
+  const dpr=window.devicePixelRatio||1,W=cv.clientWidth||600,H=cv.clientHeight||240;
+  cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  const series=(o.series||[]).filter(s=>s&&s.data);
+  const L=54,R=14,T=o.title?26:12,B=34;
+  let xs=o.x||null; const N=Math.max(1,...series.map(s=>s.data.length));
+  if(!xs){xs=[];for(let i=0;i<N;i++)xs.push(i+(o.x0||0));}
+  let ys=[];series.forEach(s=>s.data.forEach(v=>{if(v!=null&&isFinite(v))ys.push(v);}));
+  (o.hlines||[]).forEach(h=>ys.push(h.y));
+  if(!ys.length)ys=[0,1];
+  let ymin=o.ymin!=null?o.ymin:Math.min(...ys),ymax=o.ymax!=null?o.ymax:Math.max(...ys);
+  if(o.ymin==null&&ymin>0&&ymin<0.35*ymax)ymin=0;
+  const ny=nice(ymin,ymax);ymin=o.ymin!=null?o.ymin:ny.lo;ymax=o.ymax!=null?o.ymax:ny.hi;
+  const xmin=xs[0],xmax=o.xmax!=null?o.xmax:xs[xs.length-1]+(o.bars?1:0);
+  const px=x=>L+(W-L-R)*((x-xmin)/((xmax-xmin)||1)),py=y=>T+(H-T-B)*(1-(y-ymin)/((ymax-ymin)||1));
+  g.font="11px Segoe UI,Arial";g.fillStyle="#5b6577";g.strokeStyle="#e6e9ef";g.lineWidth=1;
+  for(let y=ymin;y<=ymax+1e-9;y+=ny.step){g.beginPath();g.moveTo(L,py(y));g.lineTo(W-R,py(y));g.stroke();g.textAlign="right";g.fillText(F.k(+y.toFixed(6)),L-6,py(y)+4);}
+  const nx=nice(xmin,xmax,Math.min(10,Math.max(2,Math.round((W-L)/70))));if(xs.every(v=>Number.isInteger(v)))nx.step=Math.max(1,nx.step);
+  g.textAlign="center";for(let x=Math.max(nx.lo,xmin);x<=xmax+1e-9;x+=nx.step){if(x<xmin)continue;g.fillText(F.k(x),px(x),H-B+16);}
+  if(o.title){g.textAlign="left";g.font="600 12.5px Segoe UI,Arial";g.fillStyle="#182B49";g.fillText(o.title,L,16);}
+  if(o.xLabel){g.font="11px Segoe UI";g.fillStyle="#5b6577";g.textAlign="center";g.fillText(o.xLabel,(L+W-R)/2,H-4);}
+  (o.bands||[]).forEach(b=>{g.fillStyle=b.color;g.fillRect(px(b.x0),T,px(b.x1)-px(b.x0),H-T-B);});
+  (o.hlines||[]).forEach(h=>{g.save();g.strokeStyle=h.color||"#c62828";g.lineWidth=h.width||1.3;g.setLineDash(h.dash||[6,4]);
+    g.beginPath();g.moveTo(L,py(h.y));g.lineTo(W-R,py(h.y));g.stroke();g.restore();
+    if(h.label){g.fillStyle=h.color||"#c62828";g.textAlign="right";g.font="10.5px Segoe UI";g.fillText(h.label,W-R-2,py(h.y)-3);}});
+  (o.vlines||[]).forEach(v=>{g.save();g.strokeStyle=v.color||"#C69214";g.setLineDash(v.dash||[3,3]);g.beginPath();g.moveTo(px(v.x),T);g.lineTo(px(v.x),H-B);g.stroke();g.restore();
+    if(v.label){g.fillStyle=v.color||"#C69214";g.textAlign="left";g.font="10.5px Segoe UI";g.fillText(v.label,px(v.x)+3,T+10);}});
+  series.forEach((s,si)=>{
+    const c=s.color||COLORS[si%COLORS.length];g.strokeStyle=c;g.fillStyle=c;g.lineWidth=s.width||2;g.setLineDash(s.dash||[]);
+    if(s.bars||o.bars){const unit=(W-L-R)/((xmax-xmin)||1),bw=Math.max(1,unit*0.7/(o.bars?series.length:1));
+      s.data.forEach((v,i)=>{if(v==null)return;const x0=px(xs[i])+unit*.15+(o.bars?si*bw:0);g.fillRect(x0,py(Math.max(v,ymin<0?0:ymin)),bw,Math.abs(py(v)-py(Math.max(ymin,0))));});return;}
+    g.beginPath();let started=false;
+    s.data.forEach((v,i)=>{if(v==null||!isFinite(v)){started=false;return;}const X=px(xs[i]),Y=py(v);
+      if(!started){g.moveTo(X,Y);started=true;}else if(s.step){g.lineTo(X,py(s.data[i-1]));g.lineTo(X,Y);}else g.lineTo(X,Y);});
+    g.stroke();g.setLineDash([]);
+    if(s.points){s.data.forEach((v,i)=>{if(v==null)return;const pc=s.pointColor?s.pointColor(v,i):c;g.fillStyle=pc;g.beginPath();g.arc(px(xs[i]),py(v),s.r||3,0,7);g.fill();});}
+  });
+  g.strokeStyle="#9aa3b2";g.lineWidth=1;g.beginPath();g.moveTo(L,T);g.lineTo(L,H-B);g.lineTo(W-R,H-B);g.stroke();
+  if(o.legendEl){o.legendEl.innerHTML=series.filter(s=>s.name).map((s,i)=>`<span><i style="background:${s.color||COLORS[i%COLORS.length]}"></i>${s.name}</span>`).join("");}
+}
+
+window.Core={init,log,flush,finish,RNG,St,F,chart,modal,toast,COLORS,$,el,state:S};
+})();

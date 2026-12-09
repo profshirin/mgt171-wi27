@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Price Center Coffee . Forecasting</title>
+<link rel="stylesheet" href="../assets/common.css">
+<script src="../config.js"></script><script src="../assets/common.js"></script>
+<style>.mt td,.mt th{font-size:13px}.mt tr.sel td{background:#fff6cc!important;font-weight:700}.mt input{width:64px;padding:3px 5px}</style>
+</head><body>
+<main id="app"></main>
+<script>
+"use strict";
+/* ================= MODEL ================= */
+const HIST=104, PLAY=30, CO=.40, CU=1.80;
+// UCSD style calendar, one year = 52 weeks starting at fall week 1
+function calYear(){const c=[];const q=(n)=>{for(let w=1;w<=10;w++)c.push({type:"inst",wk:w,q:n});c.push({type:"finals",wk:11,q:n});};
+  q("Fall");for(let i=0;i<3;i++)c.push({type:"break",wk:0,q:"Winter break"});q("Winter");c.push({type:"break",wk:0,q:"Spring break"});q("Spring");
+  while(c.length<52)c.push({type:"summer",wk:0,q:"Summer"});return c;}
+const CAL=calYear();
+const TYPEF={inst:1,finals:1.28,break:.35,summer:.45};
+function weekFactor(c){if(c.type!=="inst")return TYPEF[c.type];return c.wk<=2?1.08:(c.wk===5||c.wk===6)?1.10:c.wk===10?1.05:1;}
+function scenario(rng){
+  const T=HIST+PLAY,sc={L0:rng.uniform(1900,2300),b:rng.uniform(5,9),g:rng.uniform(.010,.016),compAt:HIST+rng.int(11,17),comp:rng.uniform(.84,.88),w:[]};
+  for(let t=0;t<T;t++){
+    const c=CAL[t%52],season=Math.cos(2*Math.PI*((t%52)+3)/52);
+    const temp=Math.round(66+7*season+rng.normal(0,2.5)),tempF=temp+Math.round(rng.normal(0,2));
+    const promo=c.type==="inst"&&rng()<.17?1:0;
+    const level=(sc.L0+sc.b*t)*(t>=sc.compAt?sc.comp:1);
+    const mean=level*weekFactor(c)*(1-sc.g*(temp-66))*(1+.18*promo);
+    sc.w.push({t,cal:c,temp,tempF,promo,mean,A:Math.round(mean*(1+rng.normal(0,.055)))});
+  }
+  return sc;
+}
+// ---------- methods ----------
+function catIndex(hist){ // index by calendar category from history (ratio to centered yearly average)
+  const keys={},avg=hist.reduce((s,w)=>s+w.A,0)/hist.length;
+  hist.forEach(w=>{const k=catKey(w.cal);(keys[k]=keys[k]||[]).push(w.A);});
+  const idx={};for(const k in keys)idx[k]=keys[k].reduce((a,b)=>a+b,0)/keys[k].length/avg;return idx;}
+function catKey(c){return c.type==="inst"?(c.wk<=2?"early":(c.wk===5||c.wk===6)?"midterm":c.wk===10?"wk10":"inst"):c.type;}
+function solve(A,b){const n=b.length;A=A.map((r,i)=>r.concat([b[i]]));
+  for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];
+    if(Math.abs(A[i][i])<1e-12)return null;for(let r=0;r<n;r++){if(r===i)continue;const f=A[r][i]/A[i][i];for(let c=i;c<=n;c++)A[r][c]-=f*A[i][c];}}
+  return A.map((r,i)=>r[n]/r[i]);}
+function feats(w,useT=true){const k=catKey(w.cal);return [1,w.t,w.temp,w.promo,k==="finals"?1:0,k==="break"?1:0,k==="summer"?1:0,k==="early"?1:0,k==="midterm"?1:0];}
+function ols(hist){const X=hist.map(w=>feats(w)),y=hist.map(w=>w.A),p=X[0].length;
+  const XtX=[...Array(p)].map((_,i)=>[...Array(p)].map((_,j)=>X.reduce((s,r)=>s+r[i]*r[j],0)+(i===j?1e-6:0))),Xty=[...Array(p)].map((_,i)=>X.reduce((s,r,k)=>s+r[i]*y[k],0));
+  return solve(XtX,Xty);}
+const METHODS={
+  naive:{name:"Naive",params:{},f:(h)=>h[h.length-1].A},
+  ma:{name:"Moving average",params:{n:4},f:(h,p)=>{const n=Math.max(1,Math.min(52,Math.round(p.n)));const s=h.slice(-n);return s.reduce((a,w)=>a+w.A,0)/s.length;}},
+  wma:{name:"Weighted MA (oldest to newest)",params:{w1:1,w2:2,w3:3},f:(h,p)=>{const w=[p.w1,p.w2,p.w3],s=h.slice(-3);const sw=w.reduce((a,b)=>a+b,0)||1;return s.reduce((a,x,i)=>a+x.A*w[i],0)/sw;}},
+  ses:{name:"Exponential smoothing",params:{a:.3},f:(h,p)=>{let F=h[0].A;for(const w of h)F=F+p.a*(w.A-F);return F;}},
+  holt:{name:"Trend adjusted smoothing",params:{a:.3,b:.1},f:(h,p)=>{let L=h[0].A,T=0;for(let i=1;i<h.length;i++){const L0=L;L=p.a*h[i].A+(1-p.a)*(L+T);T=p.b*(L-L0)+(1-p.b)*T;}return L+T;}},
+  seas:{name:"Seasonal index × smoothing",params:{a:.2},f:(h,p,nx)=>{const idx=catIndex(h);let F=h[0].A/idx[catKey(h[0].cal)];for(const w of h)F=F+p.a*(w.A/idx[catKey(w.cal)]-F);return F*(idx[catKey(nx.cal)]||1);}},
+  reg:{name:"Causal regression (trend, temp, promo, calendar)",params:{},f:(h,p,nx)=>{const b=ols(h);if(!b)return h[h.length-1].A;return feats({...nx,temp:nx.tempF}).reduce((s,x,i)=>s+x*b[i],0);}}
+};
+function forecast(m,h,p,nx){const v=METHODS[m].f(h,p,nx);return Math.max(0,v);}
+function backtest(sc,m,p,upto,k=20){const e=[];for(let t=upto-k;t<upto;t++){const F=forecast(m,sc.w.slice(0,t),p,sc.w[t]);e.push(sc.w[t].A-F);}
+  return {mad:e.reduce((a,x)=>a+Math.abs(x),0)/e.length,bias:e.reduce((a,x)=>a+x,0)/e.length,mape:e.reduce((a,x,i)=>a+Math.abs(x)/sc.w[upto-k+i].A,0)/e.length};}
+function policy(sc,m,p,zMult){const rows=[];const errs=[];
+  for(let t=HIST;t<HIST+PLAY;t++){const F=forecast(m,sc.w.slice(0,t),p,sc.w[t]);
+    const sd=errs.length>=4?Math.sqrt(errs.slice(-12).reduce((a,x)=>a+x*x,0)/Math.min(12,errs.length)):.08*F;
+    const Q=Math.round(F+zMult*Core.St.invPhi(CU/(CU+CO))*sd);rows.push(evalRow(sc.w[t],F,Q));errs.push(sc.w[t].A-F);}
+  return summarize(rows);}
+function evalRow(w,F,Q){const A=w.A,over=Math.max(0,Q-A),under=Math.max(0,A-Q);return {t:w.t,A,F,Q,e:A-F,cost:over*CO+under*CU};}
+function summarize(rows){const n=rows.length,E=rows.map(r=>r.e);const mad=E.reduce((a,x)=>a+Math.abs(x),0)/n;
+  return {mad,mse:E.reduce((a,x)=>a+x*x,0)/n,mape:rows.reduce((a,r)=>a+Math.abs(r.e)/r.A,0)/n,bias:E.reduce((a,x)=>a+x,0)/n,ts:E.reduce((a,x)=>a+x,0)/(mad||1),cost:rows.reduce((a,r)=>a+r.cost,0)};}
+
+/* ================= UI ================= */
+const {F:fm,$,chart,log,modal,toast}=Core;
+let G={rows:[],t:HIST,sel:"naive",params:{}};
+(async()=>{
+  const ctx=await Core.init("forecasting","Sim 4 . Price Center Coffee");
+  G.sc=scenario(ctx.rng);for(const k in METHODS)G.params[k]={...METHODS[k].params};
+  log("scenario",{L0:G.sc.L0,trend:G.sc.b,tempEffect:G.sc.g,competitorWeek:G.sc.compAt-HIST+1,competitorFactor:G.sc.comp});
+  briefing();
+})();
+function steps(on){const L=["Briefing","Weeks 1 to 30","Debrief"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function briefing(){
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Price Center Coffee</h1><p>You plan weekly demand (cups) for the coffee cart at Price Center. You have two years of history. For the next 30 weeks, starting with fall quarter, you forecast each week, decide how many cups of beans to roast, and then see what really happened.</p></div>
+  <div class="grid g2"><div class="card"><h2>What drives demand</h2><ul><li>The academic calendar . quarters, midterms, finals, breaks and summer.</li><li>Weather . the forecast high temperature for next week.</li><li>Promotions . you know a week ahead.</li><li>Long run growth. And maybe something you do not expect.</li></ul>
+  <p class="small muted">Use the forecasting workbench to compare methods. You can override the number. Watch your tracking signal.</p></div>
+  <div class="card gold"><h2>Scoring</h2><ul><li>Forecast accuracy (MAPE) compared with a naive forecast and a strong benchmark . 30 points.</li>
+  <li>Roasting cost . leftover cups cost ${fm.$(CO,2)}, short cups cost ${fm.$(CU,2)} in lost margin . 18 points.</li>
+  <li>Two hand calculation checkpoints . 24 points. Debrief . 28 points.</li></ul></div></div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Open the workbench</button></div>`;
+  $("#go").onclick=week;
+}
+function week(){
+  const sc=G.sc,t=G.t,nx=sc.w[t],h=sc.w.slice(0,t),wk=t-HIST+1;
+  if(wk===9&&!G.cpA)return checkpointA();
+  if(wk===21&&!G.cpB)return checkpointB();
+  const c=nx.cal,label=c.type==="inst"?`${c.q} week ${c.wk}`:c.type==="finals"?`${c.q} finals week`:c.q;
+  const S=G.rows.length?summarize(G.rows):null;
+  $("#app").innerHTML=steps(1)+`<div class="row" style="justify-content:space-between"><h2 style="margin:0;color:var(--navy)">Week ${wk} of ${PLAY} <span class="pill gold">${label}</span></h2>
+   <div class="row"><span class="pill">Forecast high ${nx.tempF}°F</span><span class="pill ${nx.promo?"good":""}">${nx.promo?"Promotion week":"No promotion"}</span></div></div>
+  <div class="grid g4" style="margin:12px 0">
+   <div class="kpi"><div class="l">Your MAD</div><div class="v">${S?fm.n(S.mad):"–"}</div></div><div class="kpi"><div class="l">Your MAPE</div><div class="v">${S?fm.pct(S.mape):"–"}</div></div>
+   <div class="kpi ${S&&Math.abs(S.ts)>4?"bad":""}"><div class="l">Tracking signal</div><div class="v">${S?S.ts.toFixed(2):"–"}</div></div><div class="kpi blue"><div class="l">Roasting cost so far</div><div class="v">${S?fm.$(S.cost):"–"}</div></div></div>
+  ${S&&Math.abs(S.ts)>4?`<div class="alert">Your tracking signal is outside ±4. Your forecasts are biased. Find out why.</div>`:""}
+  <div class="card"><h3>Demand history</h3><canvas class="chart" id="ch" style="height:270px"></canvas><div class="legend" id="lg"></div></div>
+  <div class="grid g2" style="margin-top:16px"><div class="card"><h2>Workbench</h2><p class="small muted">Backtest = one step ahead errors over the last 20 weeks. Click a row to use it.</p>
+   <table class="t mt"><tr><th>Method</th><th>Parameters</th><th>Next week</th><th>MAD</th><th>Bias</th></tr>
+   ${Object.keys(METHODS).map(k=>`<tr data-m="${k}" class="${G.sel===k?"sel":""}"><td>${METHODS[k].name}</td><td>${Object.keys(G.params[k]).map(p=>`${p} <input type="number" step="${p==="n"||p.startsWith("w")?1:.05}" data-p="${k}.${p}" value="${G.params[k][p]}">`).join(" ")||"–"}</td>
+     <td id="f_${k}"></td><td id="m_${k}"></td><td id="b_${k}"></td></tr>`).join("")}</table></div>
+  <div class="card gold"><h2>Your decision for week ${wk}</h2>
+   <label>Forecast (cups)</label><input type="number" id="F"><p class="small muted" id="fsrc"></p>
+   <label>Cups of beans to roast</label><input type="number" id="Q">
+   <p class="small muted">Critical ratio hint: short costs ${fm.$(CU,2)}, leftover costs ${fm.$(CO,2)}.</p>
+   <label>Reason for any override or change (optional, saved)</label><textarea id="why" rows="2"></textarea>
+   <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="gold" id="sub">Submit week ${wk}</button></div></div></div>
+  ${G.rows.length?`<div class="card" style="margin-top:16px"><h3>Your results</h3><div class="scroll"><table class="t"><tr><th>Week</th><th>Forecast</th><th>Roasted</th><th>Actual</th><th>Error</th><th>Cost</th></tr>${G.rows.map((r,i)=>`<tr><td>${i+1}</td><td>${fm.n(r.F)}</td><td>${fm.n(r.Q)}</td><td>${fm.n(r.A)}</td><td>${fm.n(r.e)}</td><td>${fm.$(r.cost,2)}</td></tr>`).reverse().join("")}</table></div></div>`:""}`;
+  const x=h.map(w=>w.t-HIST+1);
+  chart($("#ch"),{series:[{name:"Actual cups",data:h.map(w=>w.A),width:1.6},{name:"Your forecasts",data:h.map(w=>{const r=G.rows.find(r=>r.t===w.t);return r?r.F:null;}),color:"#C69214",points:true}],x,xmax:PLAY,legendEl:$("#lg"),
+    bands:h.filter(w=>w.cal.type==="finals").map(w=>({x0:w.t-HIST+.5,x1:w.t-HIST+1.5,color:"rgba(255,205,0,.18)"})),vlines:[{x:.5,label:"now"}]});
+  const recalc=()=>{for(const k in METHODS){const f=forecast(k,h,G.params[k],nx),b=backtest(sc,k,G.params[k],t);$("#f_"+k).textContent=fm.n(f);$("#m_"+k).textContent=fm.n(b.mad);$("#b_"+k).textContent=fm.n(b.bias);if(k===G.sel){G.fsel=f;}}
+    if(!G.touched){$("#F").value=Math.round(G.fsel);}$("#fsrc").textContent=`Selected: ${METHODS[G.sel].name} → ${fm.n(G.fsel)}`;};
+  G.touched=false;$("#F").oninput=()=>G.touched=true;
+  document.querySelectorAll("tr[data-m]").forEach(r=>r.onclick=e=>{if(e.target.tagName==="INPUT")return;G.sel=r.dataset.m;document.querySelectorAll("tr[data-m]").forEach(x=>x.classList.toggle("sel",x===r));G.touched=false;recalc();});
+  document.querySelectorAll("[data-p]").forEach(inp=>inp.onchange=()=>{const [m,p]=inp.dataset.p.split(".");let v=+inp.value;if(p==="a"||p==="b")v=Math.max(0,Math.min(1,v));G.params[m][p]=v;inp.value=v;recalc();});
+  recalc();
+  $("#sub").onclick=()=>{const F=+$("#F").value,Q=+$("#Q").value;if(!(F>0)||!(Q>=0)||$("#Q").value===""){toast("Enter a forecast and a roast quantity.");return;}
+    const row=evalRow(nx,F,Q);row.method=G.sel;row.params={...G.params[G.sel]};row.methodF=G.fsel;row.override=Math.abs(F-G.fsel)>.5;row.why=$("#why").value.trim();
+    G.rows.push(row);log("week",row,wk);
+    modal(`<h2>Week ${wk}: actual demand ${fm.n(row.A)} cups</h2><p>You forecast ${fm.n(F)} (error ${fm.n(row.e)}) and roasted ${fm.n(Q)}. ${row.A>Q?`Short by ${fm.n(row.A-Q)} cups.`:`${fm.n(Q-row.A)} cups left over.`} Cost ${fm.$(row.cost,2)}.</p>`,[{label:wk<PLAY?"Next week":"Finish",cls:"gold"}])
+      .then(()=>{G.t++;if(G.t<HIST+PLAY)week();else debrief();});};
+}
+function checkpointA(){
+  const h=G.sc.w.slice(0,HIST),idx=catIndex(h),fin=h.filter(w=>w.cal.type==="finals").map(w=>w.A),avgAll=h.reduce((a,w)=>a+w.A,0)/h.length;
+  const last=G.rows.slice(-4),r=G.rows[G.rows.length-1];const alpha=.25;
+  $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint A (graded, 12 points)</h2>
+  <div class="q"><div class="qt">1. Last week you forecast ${fm.n(r.F)} and demand was ${fm.n(r.A)}. With exponential smoothing and α = ${alpha}, what is the next forecast?</div><input type="number" step="0.1" id="a1"></div>
+  <div class="q"><div class="qt">2. Your last 4 errors were ${last.map(x=>fm.n(x.e)).join(", ")}. What is the MAD?</div><input type="number" step="0.1" id="a2"></div>
+  <div class="q"><div class="qt">3. Over two years, average finals week demand was ${fm.n(fin.reduce((a,b)=>a+b,0)/fin.length,1)} cups and average weekly demand was ${fm.n(avgAll,1)}. What is the finals week seasonal index?</div><input type="number" step="0.001" id="a3"></div>
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="sub">Submit</button></div></div>`;
+  $("#sub").onclick=()=>{const a=[+$("#a1").value,+$("#a2").value,+$("#a3").value];if([$("#a1"),$("#a2"),$("#a3")].some(e=>!e.value)){toast("Answer all three.");return;}
+    const c=[r.F+alpha*(r.A-r.F),last.reduce((s,x)=>s+Math.abs(Math.round(x.e)),0)/4,+(fin.reduce((a,b)=>a+b,0)/fin.length).toFixed(1)/+avgAll.toFixed(1)];
+    const pts=(Math.abs(a[0]-c[0])<=1.5?4:0)+(Math.abs(a[1]-c[1])<=1?4:0)+(Math.abs(a[2]-c[2])<=.005?4:0);
+    G.cpA={answers:a,correct:c,pts,max:12};log("checkpointA",G.cpA,"A");
+    modal(`<h2>Checkpoint A . ${pts} of 12</h2><p class="small">1) ${fm.n(c[0],1)} . 2) ${fm.n(c[1],1)} . 3) ${c[2].toFixed(3)}</p>`).then(week);};
+}
+function checkpointB(){
+  const E=G.rows.map(x=>Math.round(x.e));
+  $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint B (graded, 12 points)</h2>
+  <p>Your forecast errors (actual − forecast) for weeks 1 to ${E.length}:</p><p style="font-family:monospace">${E.join(", ")}</p>
+  <div class="q"><div class="qt">1. Compute your tracking signal over all ${E.length} weeks.</div><input type="number" step="0.01" id="b1"></div>
+  <div class="q"><div class="qt">2. Are your forecasts biased? Which way?</div><select id="b2"><option value="">Choose</option><option value="over">Yes, I forecast too high</option><option value="under">Yes, I forecast too low</option><option value="none">No meaningful bias (|TS| ≤ 4)</option></select></div>
+  <div class="q"><div class="qt">3. Look at your errors since week 10. What do you think changed in demand, and how will you adjust your method? (saved for grading)</div><textarea id="b3" rows="3"></textarea></div>
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="sub">Submit</button></div></div>`;
+  $("#sub").onclick=()=>{if(!$("#b1").value||!$("#b2").value||$("#b3").value.trim().length<20){toast("Answer all three.");return;}
+    const sum=E.reduce((a,b)=>a+b,0),mad=E.reduce((a,b)=>a+Math.abs(b),0)/E.length,ts=sum/mad,bias=Math.abs(ts)<=4?"none":ts<0?"over":"under";
+    const a={ts:+$("#b1").value,bias:$("#b2").value,text:$("#b3").value.trim()};
+    const pts=(Math.abs(a.ts-ts)<=.05?6:0)+(a.bias===bias?6:0);G.cpB={answers:a,correct:{ts,bias},pts,max:12};log("checkpointB",G.cpB,"B");
+    modal(`<h2>Checkpoint B . ${pts} of 12</h2><p class="small">Sum of errors ${fm.n(sum)} ÷ MAD ${fm.n(mad,1)} = TS ${ts.toFixed(2)} . ${bias==="none"?"no meaningful bias":bias==="over"?"forecasting too high":"forecasting too low"}</p>`).then(week);};
+}
+function debrief(){
+  const sc=G.sc,me=summarize(G.rows),naive=policy(sc,"naive",{},1),b1=policy(sc,"reg",{},1),bs=[.1,.2,.3,.4,.5,.6,.7].map(a=>policy(sc,"seas",{a},1));const bench={mape:Math.min(b1.mape,...bs.map(x=>x.mape)),cost:Math.min(b1.cost,...bs.map(x=>x.cost)),reg:b1};
+  const fa=Math.max(0,Math.min(1,(naive.mape-me.mape)/((naive.mape-bench.mape)||1))),fc=Math.max(0,Math.min(1,(naive.cost-me.cost)/((naive.cost-bench.cost)||1)));
+  G.pts={acc:Math.round(30*fa*fa),cost:Math.round(18*fc*fc)};
+  $("#app").innerHTML=steps(2)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi good"><div class="l">Your MAPE</div><div class="v">${fm.pct(me.mape)}</div></div>
+   <div class="kpi"><div class="l">Naive MAPE / benchmark</div><div class="v">${fm.pct(naive.mape)} / ${fm.pct(bench.mape)}</div></div>
+   <div class="kpi blue"><div class="l">Your cost vs benchmark</div><div class="v">${fm.$(me.cost)} / ${fm.$(bench.cost)}</div></div>
+   <div class="kpi gold"><div class="l">Points</div><div class="v">${G.pts.acc+G.pts.cost} / 48</div></div></div>
+  <div class="card"><h3>Your 30 weeks</h3><canvas class="chart" id="ch"></canvas><div class="legend" id="lg"></div>
+   <p class="small">Something did change. A new coffee shop opened in week ${sc.compAt-HIST+1} and cut demand by about ${fm.pct(1-sc.comp,0)}.</p></div>
+  <div class="card" style="margin-top:16px"><h2>Debrief (graded by your instructor)</h2>
+  ${[["d1","Which method did you rely on most and why? Use your backtest numbers."],["d2","When did you notice the change in demand? What told you (tracking signal, bias, errors)?"],
+     ["d3","How did you choose how much to roast versus your forecast? Connect it to the cost of being short versus long."],["d4","Your MAD versus MAPE versus bias . which measure mattered most for this business and why?"]]
+     .map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
+  chart($("#ch"),{series:[{name:"Actual",data:G.rows.map(r=>r.A)},{name:"Your forecast",data:G.rows.map(r=>r.F),color:"#C69214",points:true},{name:"Roasted",data:G.rows.map(r=>r.Q),color:"#00629B",dash:[4,3]}],x:G.rows.map((r,i)=>i+1),legendEl:$("#lg"),vlines:[{x:sc.compAt-HIST+1,label:"new competitor",color:"#c62828"}]});
+  $("#fin").onclick=async()=>{const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
+    if(!ok){toast("Write at least a full sentence for each question.");return;}
+    $("#fin").disabled=true;const auto=G.pts.acc+G.pts.cost+(G.cpA?G.cpA.pts:0)+(G.cpB?G.cpB.pts:0);
+    const saved=await Core.finish({score:auto,scoreDetail:{accuracy:G.pts.acc,cost:G.pts.cost,checkpointA:G.cpA&&G.cpA.pts,checkpointB:G.cpB&&G.cpB.pts,maxAuto:72,debriefMax:28},
+      metrics:me,naive,benchmark:bench,rows:G.rows,debrief:ans});
+    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief (28 points) is graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);};
+}
+</script></body></html>

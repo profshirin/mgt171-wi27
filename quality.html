@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Geisel Bottling . SPC</title>
+<link rel="stylesheet" href="../assets/common.css">
+<script src="../config.js"></script><script src="../assets/common.js"></script>
+<style>.chk td:first-child{width:30px}.big{height:280px!important}</style>
+</head><body>
+<main id="app"></main>
+<script>
+"use strict";
+/* ================= MODEL ================= */
+const N=5,A2=.577,D3=0,D4=2.114,d2=2.326,MU=500,SIG=1.2,LSL=496,USL=504,P2=120,BOTTLES=10000,DEFECT=1,INVEST=500,ADJ=100;
+const RULES={r1:"1 point beyond a control limit",r2:"2 of 3 in a row beyond 2 sigma, same side",r3:"4 of 5 in a row beyond 1 sigma, same side",r4:"8 in a row on one side of the center line",r5:"6 in a row steadily rising or falling",rR:"R chart point above its upper limit"};
+function scenario(rng){
+  const sc={};
+  // phase I: 25 subgroups, 2 with assignable causes
+  const bad=rng.shuffle([...Array(25).keys()].slice(3)).slice(0,2);
+  sc.p1=[];for(let i=0;i<25;i++){let x=[];for(let j=0;j<N;j++)x.push(MU+rng.normal(0,SIG));
+    if(i===bad[0])x=x.map(v=>v+rng.uniform(2.6,3.2));
+    if(i===bad[1]){const k=rng.int(0,4);x[k]+=rng.pick([-1,1])*rng.uniform(6.5,8);}
+    sc.p1.push(x.map(v=>+v.toFixed(2)));}
+  sc.bad=bad.sort((a,b)=>a-b);
+  // phase II hidden events
+  sc.ev=[{type:"shift",start:rng.int(14,28),mag:rng.uniform(1.5,1.9)},
+         {type:"spread",start:rng.int(42,56),mult:rng.uniform(1.7,2.0)},
+         {type:"drift",start:rng.int(70,82),rate:rng.uniform(.07,.10)},
+         {type:"shift",start:rng.int(98,108),mag:-rng.uniform(1.0,1.2)}];
+  sc.z=[];for(let t=0;t<P2;t++){const r=[];for(let j=0;j<N;j++)r.push(rng.normal());sc.z.push(r);}
+  // phase III p chart
+  sc.pn=[];const pbar=rng.uniform(.03,.045),badp=rng.int(5,18);
+  for(let i=0;i<20;i++){let c=0;const p=i===badp?pbar*rng.uniform(2.6,3.0):pbar;for(let k=0;k<200;k++)if(rng()<p)c++;sc.pn.push(c);}
+  sc.badp=badp;return sc;
+}
+const mean=a=>a.reduce((s,x)=>s+x,0)/a.length,range=a=>Math.max(...a)-Math.min(...a);
+function limits(groups){const xb=groups.map(mean),R=groups.map(range),X=mean(xb),Rb=mean(R);
+  return {X,Rb,UCLx:X+A2*Rb,LCLx:X-A2*Rb,UCLr:D4*Rb,LCLr:D3*Rb,sig:Rb/d2};}
+function truthP1(sc){const all=limits(sc.p1);const keep=sc.p1.filter((g,i)=>!sc.bad.includes(i));return {all,rev:limits(keep)};}
+// process state for phase II
+function initP2(){return {t:0,active:[],offset:0,xb:[],R:[],obs:[],cost:{defect:0,invest:0,adjust:0},actions:[],log:[]};}
+function trueParams(sc,ps,t){let mu=MU+ps.offset,sig=SIG;
+  for(const e of ps.active){if(e.type==="shift")mu+=e.mag;if(e.type==="spread")sig*=e.mult;if(e.type==="drift")mu+=e.rate*(t-e.at);}
+  return {mu,sig};}
+function stepP2(sc,ps){
+  const t=ps.t;sc.ev.forEach((e,i)=>{if(e.start===t&&!ps.active.some(a=>a.i===i))ps.active.push({...e,i,at:t});});
+  const {mu,sig}=trueParams(sc,ps,t);
+  const x=sc.z[t].map(z=>mu+sig*z);ps.obs.push(x.map(v=>+v.toFixed(2)));ps.xb.push(mean(x));ps.R.push(range(x));
+  const frac=Core.St.Phi((LSL-mu)/sig)+1-Core.St.Phi((USL-mu)/sig);ps.cost.defect+=frac*BOTTLES*DEFECT;
+  ps.log.push({t,mu,sig,frac,active:ps.active.map(a=>a.type)});ps.t++;
+}
+function investigate(ps){const found=ps.active.map(a=>a.type);ps.cost.invest+=INVEST;ps.active=[];ps.offset=0;ps.actions.push({t:ps.t-1,type:"investigate",found});return found;}
+function adjust(ps){const d=ps.xb[ps.xb.length-1]-MU;ps.offset-=d;ps.cost.adjust+=ADJ;ps.actions.push({t:ps.t-1,type:"adjust",by:-d});return d;}
+function signals(L,xb,R,t,from=0){ // Western Electric rules on point t
+  const s=L.sig/Math.sqrt(N),c=L.X,z=i=>(xb[i]-c)/s,out=[];
+  if(xb[t]>L.UCLx||xb[t]<L.LCLx)out.push("r1");
+  const win=(k)=>{const a=[];for(let i=t-k+1;i<=t;i++)if(i>=from)a.push(z(i));return a;};
+  for(const sgn of [1,-1]){
+    const w3=win(3);if(w3.length===3&&w3.filter(v=>sgn*v>2).length>=2&&sgn*z(t)>2)out.push("r2");
+    const w5=win(5);if(w5.length===5&&w5.filter(v=>sgn*v>1).length>=4&&sgn*z(t)>1)out.push("r3");
+    const w8=win(8);if(w8.length===8&&w8.every(v=>sgn*v>0))out.push("r4");}
+  if(t-5>=from){let up=true,dn=true;for(let i=t-4;i<=t;i++){if(!(xb[i]>xb[i-1]))up=false;if(!(xb[i]<xb[i-1]))dn=false;}if(up||dn)out.push("r5");}
+  if(R[t]>L.UCLr)out.push("rR");
+  return [...new Set(out)];
+}
+function policyRun(sc,L,mode){const ps=initP2();let from=0;
+  for(let t=0;t<P2;t++){stepP2(sc,ps);if(mode==="rules"&&signals(L,ps.xb,ps.R,t,from).length){investigate(ps);from=t+1;}}
+  return ps;}
+function costOf(ps){return ps.cost.defect+ps.cost.invest+ps.cost.adjust;}
+
+/* ================= UI ================= */
+const {F:fm,$,chart,log,modal,toast}=Core;
+let G={pts:{},running:false};
+(async()=>{
+  const ctx=await Core.init("quality","Sim 3 . Geisel Bottling");
+  G.sc=scenario(ctx.rng);G.truth=truthP1(G.sc);
+  log("scenario",{bad:G.sc.bad,events:G.sc.ev,badp:G.sc.badp});
+  briefing();
+})();
+function steps(on){const L=["Briefing","Phase I limits","Phase II live line","Phase III capability and p chart","Debrief"];
+  return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function briefing(){
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Geisel Bottling</h1><p>A new line fills 500 ml bottles of Triton Spring Water. Specs are ${LSL} to ${USL} ml. Every 15 minutes you pull ${N} bottles. You will build control charts from startup data, run the live line for ${P2} periods, then judge capability and a label defect process.</p></div>
+  <div class="grid g2"><div class="card"><h2>Costs on the live line</h2><ul>
+   <li>Each period fills ${fm.n(BOTTLES)} bottles. Every bottle outside spec costs ${fm.$(DEFECT)} to rework.</li>
+   <li><b>Investigate</b> . stop and search for an assignable cause. Costs ${fm.$(INVEST)}. If a cause exists it is found and removed. If not, it was a false alarm.</li>
+   <li><b>Adjust</b> . nudge the filler so the last sample mean moves to 500. Costs ${fm.$(ADJ)}. It does not remove causes.</li>
+   <li>When you investigate you must name the rule you saw. That is graded.</li></ul></div>
+  <div class="card gold"><h2>Constants for n = 5</h2><table class="t"><tr><th>A2</th><th>D3</th><th>D4</th><th>d2</th></tr><tr><td>${A2}</td><td>${D3}</td><td>${D4}</td><td>${d2}</td></tr></table>
+  <h3 style="margin-top:12px">Rules you can use</h3><ul class="small">${Object.values(RULES).map(r=>`<li>${r}</li>`).join("")}</ul></div></div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Start Phase I</button></div>`;
+  $("#go").onclick=phase1;
+}
+function phase1(){
+  const P=G.sc.p1;
+  $("#app").innerHTML=steps(1)+`<div class="grid g2"><div class="card"><h2>Startup data (25 subgroups)</h2><div class="scroll" style="max-height:560px">
+   <table class="t chk"><tr><th>#</th>${[1,2,3,4,5].map(i=>`<th>x${i}</th>`).join("")}<th>x̄</th><th>R</th></tr>
+   ${P.map((g,i)=>`<tr><td>${i+1}</td>${g.map(v=>`<td>${v.toFixed(2)}</td>`).join("")}<td>${mean(g).toFixed(3)}</td><td>${range(g).toFixed(2)}</td></tr>`).join("")}</table></div>
+   <p class="small muted">Sums to help you: Σx̄ = ${P.map(mean).reduce((a,b)=>a+b,0).toFixed(3)} . ΣR = ${P.map(range).reduce((a,b)=>a+b,0).toFixed(2)}</p></div>
+  <div class="card gold"><h2>Step 1 . trial limits using all 25</h2>
+   <div class="grid g3">${[["X","X̿"],["Rb","R̄"],["UCLx","UCL x̄"],["LCLx","LCL x̄"],["UCLr","UCL R"],["LCLr","LCL R"]].map(([k,l])=>`<div><label>${l}</label><input type="number" step="0.001" id="a_${k}"></div>`).join("")}</div>
+   <h2 style="margin-top:14px">Step 2 . which subgroups are out of control?</h2>
+   <p class="small muted">Check every subgroup with a point outside your trial limits on either chart.</p>
+   <div class="row">${P.map((g,i)=>`<label style="margin:0 6px 0 0"><input type="checkbox" class="bx" value="${i}"> ${i+1}</label>`).join("")}</div>
+   <h2 style="margin-top:14px">Step 3 . revised limits without them</h2>
+   <div class="grid g3">${[["X","X̿"],["Rb","R̄"],["UCLx","UCL x̄"],["LCLx","LCL x̄"],["UCLr","UCL R"],["LCLr","LCL R"]].map(([k,l])=>`<div><label>${l}</label><input type="number" step="0.001" id="b_${k}"></div>`).join("")}</div>
+   <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="sub">Submit Phase I</button></div></div></div>`;
+  $("#sub").onclick=()=>{
+    const K=["X","Rb","UCLx","LCLx","UCLr","LCLr"],a={},b={};let miss=false;
+    K.forEach(k=>{a[k]=parseFloat($("#a_"+k).value);b[k]=parseFloat($("#b_"+k).value);if(isNaN(a[k])||isNaN(b[k]))miss=true;});
+    if(miss){toast("Fill in every limit.");return;}
+    const sel=[...document.querySelectorAll(".bx:checked")].map(x=>+x.value).sort((x,y)=>x-y);
+    const T=G.truth;let pts=0;const tol=k=>.012;
+    K.forEach(k=>{if(Math.abs(a[k]-T.all[k])<=tol(k))pts+=1;});
+    // out of control truth = points outside trial limits
+    const xb=G.sc.p1.map(mean),R=G.sc.p1.map(range),outIdx=xb.map((v,i)=>(v>T.all.UCLx||v<T.all.LCLx||R[i]>T.all.UCLr)?i:-1).filter(i=>i>=0);
+    const T2=limits(G.sc.p1.filter((g,i)=>!outIdx.includes(i)));
+    const selOK=JSON.stringify(sel)===JSON.stringify(outIdx);if(selOK)pts+=6;
+    K.forEach(k=>{if(Math.abs(b[k]-T2[k])<=tol(k))pts+=1;});
+    G.L=T2;G.pts.p1=pts;
+    log("phase1",{trial:a,removed:sel,revised:b,correct:{trial:T.all,out:outIdx,revised:T2},pts,max:18},"phase1");
+    modal(`<h2>Phase I saved . ${pts} of 18</h2><table class="t"><tr><th></th><th>X̿</th><th>R̄</th><th>UCL x̄</th><th>LCL x̄</th><th>UCL R</th></tr>
+      <tr><td>Trial</td><td>${T.all.X.toFixed(3)}</td><td>${T.all.Rb.toFixed(3)}</td><td>${T.all.UCLx.toFixed(3)}</td><td>${T.all.LCLx.toFixed(3)}</td><td>${T.all.UCLr.toFixed(3)}</td></tr>
+      <tr><td>Revised</td><td>${T2.X.toFixed(3)}</td><td>${T2.Rb.toFixed(3)}</td><td>${T2.UCLx.toFixed(3)}</td><td>${T2.LCLx.toFixed(3)}</td><td>${T2.UCLr.toFixed(3)}</td></tr></table>
+      <p>Out of control subgroups: <b>${outIdx.map(i=>i+1).join(", ")||"none"}</b>. You picked ${sel.map(i=>i+1).join(", ")||"none"}.</p><p class="small">The live line uses the correct revised limits so everyone starts fair.</p>`).then(phase2);
+  };
+}
+function phase2(){
+  G.ps=initP2();G.claims=[];
+  $("#app").innerHTML=steps(2)+`<div class="row" style="justify-content:space-between"><h2 style="margin:0;color:var(--navy)">Live line . period <span id="per">0</span> of ${P2}</h2>
+   <div class="row"><button class="gold" id="play">▶ Run</button><button class="ghost" id="one">Next sample</button><select id="spd" style="width:auto"><option value="1200">slow</option><option value="700" selected>normal</option><option value="350">fast</option></select>
+   <label style="margin:0"><input type="checkbox" id="zones" checked> show 1 and 2 sigma zones</label></div></div>
+  <div class="grid g4" style="margin:12px 0" id="kp"></div>
+  <div class="card"><h3>x̄ chart</h3><canvas class="chart big" id="cx"></canvas></div>
+  <div class="grid g2" style="margin-top:14px"><div class="card"><h3>R chart</h3><canvas class="chart" id="cr"></canvas></div>
+  <div class="card gold"><h2>Act on the last sample</h2>
+   <label>Rule you see (needed to investigate)</label><select id="rule"><option value="">Choose a rule</option>${Object.entries(RULES).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select>
+   <div class="row" style="margin-top:10px"><button class="danger" id="inv">Investigate (${fm.$(INVEST)})</button><button class="ghost" id="adj">Adjust filler (${fm.$(ADJ)})</button></div>
+   <div id="actlog" class="small" style="margin-top:10px;max-height:150px;overflow:auto"></div></div></div>`;
+  const draw=()=>{const ps=G.ps,L=G.L,s=L.sig/Math.sqrt(N),x=ps.xb.map((_,i)=>i+1);
+    $("#per").textContent=ps.t;
+    const zones=$("#zones").checked?[{y:L.X+s,color:"#9aa3b2",dash:[2,3]},{y:L.X-s,color:"#9aa3b2",dash:[2,3]},{y:L.X+2*s,color:"#C69214",dash:[3,3]},{y:L.X-2*s,color:"#C69214",dash:[3,3]}]:[];
+    chart($("#cx"),{series:[{data:ps.xb,points:true,width:1.5,pointColor:(v)=>(v>L.UCLx||v<L.LCLx)?"#c62828":"#182B49"}],x,xmax:P2,x0:1,
+      hlines:[{y:L.UCLx,label:"UCL "+L.UCLx.toFixed(2)},{y:L.LCLx,label:"LCL "+L.LCLx.toFixed(2)},{y:L.X,color:"#2e7d32",dash:[],width:1,label:"CL"}].concat(zones),
+      vlines:ps.actions.map(a=>({x:a.t+1,color:a.type==="investigate"?"#c62828":"#00629B",label:a.type==="investigate"?"I":"A"})),ymin:Math.min(L.LCLx-1.2,...ps.xb.filter(isFinite)),ymax:Math.max(L.UCLx+1.2,...ps.xb.filter(isFinite))});
+    chart($("#cr"),{series:[{data:ps.R,points:true,width:1.5,pointColor:v=>v>L.UCLr?"#c62828":"#182B49"}],x,xmax:P2,x0:1,ymin:0,hlines:[{y:L.UCLr,label:"UCL "+L.UCLr.toFixed(2)},{y:L.Rb,color:"#2e7d32",dash:[],width:1}]});
+    const c=ps.cost;$("#kp").innerHTML=`<div class="kpi bad"><div class="l">Rework cost</div><div class="v">${fm.$(c.defect)}</div></div><div class="kpi"><div class="l">Investigations</div><div class="v">${fm.$(c.invest)}</div></div>
+     <div class="kpi blue"><div class="l">Adjustments</div><div class="v">${fm.$(c.adjust)}</div></div><div class="kpi gold"><div class="l">Total cost</div><div class="v">${fm.$(c.defect+c.invest+c.adjust)}</div></div>`;
+  };
+  const next=()=>{if(G.ps.t>=P2)return end();stepP2(G.sc,G.ps);draw();if(G.ps.t>=P2){G.running=false;end();}};
+  const loop=()=>{if(!G.running)return;next();if(G.running)G.timer=setTimeout(loop,+$("#spd").value);};
+  $("#play").onclick=()=>{G.running=!G.running;$("#play").textContent=G.running?"❚❚ Pause":"▶ Run";if(G.running)loop();};
+  $("#one").onclick=()=>{G.running=false;$("#play").textContent="▶ Run";next();};
+  $("#zones").onchange=draw;
+  $("#inv").onclick=()=>{const ps=G.ps;if(!ps.t)return;const r=$("#rule").value;if(!r){toast("Choose the rule you see first.");return;}
+    const t=ps.t-1,valid=signals(G.L,ps.xb,ps.R,t),truth=ps.active.map(a=>a.type);const found=investigate(ps);
+    const claim={t:t+1,rule:r,ruleValid:valid.includes(r),signalsPresent:valid,found};G.claims.push(claim);log("investigate",claim,t+1);
+    $("#actlog").insertAdjacentHTML("afterbegin",`<div>Period ${t+1}: investigated (${RULES[r]}) . ${found.length?`<b style="color:var(--good)">found ${found.join(", ")} and fixed it</b>`:`<b style="color:var(--bad)">false alarm</b>`}${claim.ruleValid?"":" . that rule was not met"}</div>`);
+    G.running=false;$("#play").textContent="▶ Run";$("#rule").value="";draw();};
+  $("#adj").onclick=()=>{const ps=G.ps;if(!ps.t)return;const d=adjust(ps);log("adjust",{t:ps.t,by:-d},ps.t);
+    $("#actlog").insertAdjacentHTML("afterbegin",`<div>Period ${ps.t}: adjusted filler by ${(-d).toFixed(2)} ml</div>`);draw();};
+  draw();
+}
+function end(){
+  if(G.ended)return;G.ended=true;
+  const ps=G.ps,me=costOf(ps),bench=costOf(policyRun(G.sc,G.L,"rules")),base=costOf(policyRun(G.sc,G.L,"none"));
+  const frac=Math.max(0,Math.min(1,Math.pow(bench/Math.max(me,1),.6)));const valid=G.claims.filter(c=>c.ruleValid).length;
+  const rulePts=G.claims.length?Math.round(6*valid/G.claims.length):0;
+  G.pts.p2=Math.round(34*frac)+rulePts;
+  G.p2={cost:me,bench,base,costs:ps.cost,actions:ps.actions,claims:G.claims,detected:ps.actions.filter(a=>a.type==="investigate"&&a.found.length).length,falseAlarms:ps.actions.filter(a=>a.type==="investigate"&&!a.found.length).length};
+  log("phase2",{...G.p2,xbar:ps.xb.map(v=>+v.toFixed(3)),R:ps.R.map(v=>+v.toFixed(3)),pts:G.pts.p2,max:40},"phase2");
+  const evs=G.sc.ev.map(e=>`${e.type==="shift"?"Mean shift "+(e.mag>0?"+":"")+e.mag.toFixed(2)+" ml":e.type==="spread"?"Spread ×"+e.mult.toFixed(2):"Tool wear drift +"+e.rate.toFixed(3)+" ml per period"} starting period ${e.start+1}`);
+  modal(`<h2>Live line finished . ${G.pts.p2} of 40</h2><table class="t"><tr><th>Policy</th><th>Total cost</th></tr><tr><td>You</td><td>${fm.$(me)}</td></tr><tr><td>Never act</td><td>${fm.$(base)}</td></tr><tr><td>Act on every rule signal</td><td>${fm.$(bench)}</td></tr></table>
+   <p>Hidden causes were:</p><ul class="small">${evs.map(e=>`<li>${e}</li>`).join("")}</ul><p class="small">You found ${G.p2.detected}, had ${G.p2.falseAlarms} false alarm(s), and named a valid rule ${valid} of ${G.claims.length} time(s).</p>`).then(phase3);
+}
+function phase3(){
+  const pn=G.sc.pn;
+  $("#app").innerHTML=steps(3)+`<div class="grid g2"><div class="card"><h2>Capability of the clean process</h2>
+   <p>Use your revised Phase I values. Estimate σ with R̄ / d2. Specs are ${LSL} to ${USL}.</p>
+   <div class="grid g3"><div><label>σ estimate</label><input type="number" step="0.001" id="c_s"></div><div><label>Cp</label><input type="number" step="0.01" id="c_cp"></div><div><label>Cpk</label><input type="number" step="0.01" id="c_cpk"></div></div>
+   <label>Is the process capable (Cpk ≥ 1.33)?</label><select id="c_ok"><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select></div>
+  <div class="card gold"><h2>Label defects . p chart</h2><p>20 samples of 200 labels. Number defective:</p>
+   <table class="t"><tr>${pn.map((_,i)=>`<th>${i+1}</th>`).join("")}</tr><tr>${pn.map(c=>`<td>${c}</td>`).join("")}</tr></table>
+   <p class="small muted">Total defective = ${pn.reduce((a,b)=>a+b,0)}</p>
+   <div class="grid g3"><div><label>p̄</label><input type="number" step="0.0001" id="p_p"></div><div><label>UCL (3 sigma)</label><input type="number" step="0.0001" id="p_u"></div><div><label>LCL</label><input type="number" step="0.0001" id="p_l"></div></div>
+   <label>Sample number(s) out of control (comma separated, blank if none)</label><input type="text" id="p_o"></div></div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="sub">Submit Phase III</button></div>`;
+  $("#sub").onclick=()=>{
+    const L=G.L,s=L.Rb/d2,cp=(USL-LSL)/(6*s),cpk=Math.min(USL-L.X,L.X-LSL)/(3*s);
+    const tot=pn.reduce((a,b)=>a+b,0),pb=tot/4000,sp=Math.sqrt(pb*(1-pb)/200),u=pb+3*sp,l=Math.max(0,pb-3*sp);
+    const out=pn.map((c,i)=>(c/200>u||c/200<l)?i+1:0).filter(Boolean);
+    const a={s:+$("#c_s").value,cp:+$("#c_cp").value,cpk:+$("#c_cpk").value,ok:$("#c_ok").value,p:+$("#p_p").value,u:+$("#p_u").value,l:+$("#p_l").value,
+      out:$("#p_o").value.split(/[ ,;]+/).filter(Boolean).map(Number).sort((x,y)=>x-y)};
+    if(!$("#c_s").value||!a.ok||!$("#p_p").value){toast("Answer every part.");return;}
+    let pts=0;if(Math.abs(a.s-s)<=.005)pts+=2;if(Math.abs(a.cp-cp)<=.02)pts+=2;if(Math.abs(a.cpk-cpk)<=.02)pts+=2;if(a.ok===(cpk>=1.33?"yes":"no"))pts+=1;
+    if(Math.abs(a.p-pb)<=.0005)pts+=2;if(Math.abs(a.u-u)<=.001)pts+=2;if(Math.abs(a.l-l)<=.001)pts+=1;if(JSON.stringify(a.out)===JSON.stringify(out))pts+=2;
+    G.pts.p3=pts;log("phase3",{answers:a,correct:{s,cp,cpk,pbar:pb,ucl:u,lcl:l,out},pts,max:14},"phase3");
+    modal(`<h2>Phase III saved . ${pts} of 14</h2><p class="small">σ = ${s.toFixed(3)} . Cp = ${cp.toFixed(2)} . Cpk = ${cpk.toFixed(2)} (${cpk>=1.33?"capable":"not capable at 1.33"})<br>p̄ = ${pb.toFixed(4)} . UCL = ${u.toFixed(4)} . LCL = ${l.toFixed(4)} . out of control: ${out.join(", ")||"none"}</p>`).then(debrief);
+  };
+}
+function debrief(){
+  $("#app").innerHTML=steps(4)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Phase I</div><div class="v">${G.pts.p1} / 18</div></div>
+   <div class="kpi gold"><div class="l">Live line</div><div class="v">${G.pts.p2} / 40</div></div><div class="kpi gold"><div class="l">Phase III</div><div class="v">${G.pts.p3} / 14</div></div>
+   <div class="kpi blue"><div class="l">Your line cost</div><div class="v">${fm.$(G.p2.cost)}</div></div></div>
+  <div class="card"><h2>Debrief (graded by your instructor)</h2>
+  ${[["d1","Which hidden cause was hardest to detect, and which rule finally caught it (or would have)?"],["d2","Did you adjust the filler? Explain tampering and what it does to variation."],
+     ["d3","Compare the cost of a false alarm with the cost of a late detection in your run. Where would you set your trigger and why?"],["d4","Your process passed the control chart but what did capability tell you? Why are these different questions?"]]
+     .map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
+  $("#fin").onclick=async()=>{
+    const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
+    if(!ok){toast("Write at least a full sentence for each question.");return;}
+    $("#fin").disabled=true;const auto=G.pts.p1+G.pts.p2+G.pts.p3;
+    const saved=await Core.finish({score:auto,scoreDetail:{phase1:G.pts.p1,liveLine:G.pts.p2,phase3:G.pts.p3,maxAuto:72,debriefMax:28},lineCost:G.p2.cost,benchmark:G.p2.bench,neverAct:G.p2.base,actions:G.p2.actions,claims:G.p2.claims,debrief:ans});
+    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief (28 points) is graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);
+  };
+}
+</script></body></html>

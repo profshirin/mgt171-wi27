@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campus Pharmacy and Sun God . Inventory under uncertainty</title>
+<link rel="stylesheet" href="../assets/common.css">
+<script src="../config.js"></script><script src="../assets/common.js"></script>
+</head><body>
+<main id="app"></main>
+<script>
+"use strict";
+/* ================= MODEL ================= */
+const DAYS=360, HRATE=.30, MAXTRIALS=3;
+function skus(rng){return [
+  {id:"ibu",name:"Ibuprofen 24ct",d:Math.round(rng.uniform(36,44)),sd:Math.round(rng.uniform(10,14)),L:4,Lsd:0,c:3,S:25,p:6},
+  {id:"alg",name:"Allergy relief",d:Math.round(rng.uniform(13,17)),sd:Math.round(rng.uniform(7,9)),L:7,Lsd:1.41,Ltype:"uniform 5 to 9 days",c:8,S:30,p:14},
+  {id:"cold",name:"Cold medicine",d:Math.round(rng.uniform(22,28)),sd:Math.round(rng.uniform(9,11)),L:3,Lsd:0,c:6,S:20,p:10},
+  {id:"sun",name:"Sunscreen SPF 50",d:Math.round(rng.uniform(27,33)),sd:Math.round(rng.uniform(13,16)),L:7,Lsd:2,Ltype:"normal, mean 7, sd 2",c:5,S:40,p:9}];}
+function draws(seed,sk){const r=Core.RNG(seed+sk.id);const dem=[],lt=[];
+  for(let i=0;i<DAYS;i++)dem.push(Math.max(0,Math.round(r.normal(sk.d,sk.sd))));
+  for(let i=0;i<400;i++)lt.push(sk.Lsd===0?sk.L:sk.id==="alg"?r.int(5,9):Math.max(2,Math.round(r.normal(sk.L,sk.Lsd))));
+  return {dem,lt};}
+function simSKU(sk,pol,dr){
+  const h=sk.c*HRATE/360;let on=pol.type==="Q"?Math.round(pol.R+pol.Q/2):Math.round(pol.T*.6),pipe=[],k=0,cost={hold:0,order:0,short:0},orders=0,lostU=0,demU=0,cycles=0,stockoutCycles=0,cycleShort=false,trace=[];
+  for(let t=0;t<DAYS;t++){
+    for(const o of pipe)if(o.due===t){on+=o.q;if(pol.type==="Q"){cycles++;if(cycleShort)stockoutCycles++;cycleShort=false;}}
+    pipe=pipe.filter(o=>o.due>t);
+    const D=dr.dem[t];demU+=D;const sold=Math.min(on,D);if(sold<D){lostU+=D-sold;cycleShort=true;}on-=sold;
+    const IP=on+pipe.reduce((a,o)=>a+o.q,0);
+    let q=0;if(pol.type==="Q"){if(IP<=pol.R)q=pol.Q;}else if(t%pol.P===0){q=Math.max(0,Math.round(pol.T-IP));if(t>0){cycles++;if(cycleShort)stockoutCycles++;cycleShort=false;}}
+    if(q>0){const L=dr.lt[k++%dr.lt.length];pipe.push({q,due:t+L});orders++;cost.order+=sk.S;}
+    cost.hold+=on*h;trace.push(on);
+  }
+  cost.short=lostU*sk.p;
+  return {cost,total:cost.hold+cost.order+cost.short,orders,fill:1-lostU/demU,csl:cycles?1-stockoutCycles/cycles:1,lost:lostU,trace,avgInv:trace.reduce((a,b)=>a+b,0)/DAYS};
+}
+function theory(sk){const D=sk.d*360,H=sk.c*HRATE,eoq=Math.sqrt(2*D*sk.S/H),sL=Math.sqrt(sk.L*sk.sd**2+sk.d**2*sk.Lsd**2);return {eoq,sL,D,H};}
+function optimize(sk,dr){ // best fixed (Q,R) in hindsight on the graded year
+  const T=theory(sk);let best=null;const paths=[dr];
+  for(const qm of [.5,.6,.7,.8,.9,1,1.1,1.2,1.35,1.5,1.75,2])for(let z=-.5;z<=3.5;z+=.125){const pol={type:"Q",Q:Math.round(T.eoq*qm),R:Math.round(sk.d*sk.L+z*T.sL)};
+    const c=simSKU(sk,pol,paths[0]).total;if(!best||c<best.c)best={c,pol};}
+  return best.pol;}
+// newsvendor
+const NV={p:25,w:8,s:2,c:4};
+function nvProfit(Q,mu,sd,under,over){const z=(Q-mu)/sd,ES=mu-sd*Core.St.loss(z),left=Q-ES;return {ES,left,val:under*ES-over*left};}
+function contracts(){return {
+  whole:{name:"Wholesale price",desc:`Pay $${NV.w} per shirt. Leftovers sell for $${NV.s}.`,ret:{u:NV.p-NV.w,o:NV.w-NV.s},sup:{perUnit:NV.w-NV.c,perLeft:0}},
+  buyback:{name:"Buyback",desc:`Pay $10 per shirt. The supplier buys back leftovers at $7.`,ret:{u:NV.p-10,o:10-7},sup:{perUnit:10-NV.c,perLeft:-(7-NV.s)}},
+  revshare:{name:"Revenue sharing",desc:`Pay $3 per shirt and give the supplier 40% of the $${NV.p} price on every shirt sold. Leftovers sell for $${NV.s}.`,ret:{u:.6*NV.p-3,o:3-NV.s},sup:{perUnit:3-NV.c,perSold:.4*NV.p}}};}
+function contractEval(k,Q,mu,sd){const C=contracts()[k],r=nvProfit(Q,mu,sd,C.ret.u,C.ret.o);
+  // retailer profit = u*ES - o*left ; supplier profit
+  let sup=(C.sup.perUnit)*Q+(C.sup.perSold||0)*r.ES+(C.sup.perLeft||0)*r.left;
+  const chain=(NV.p-NV.c)*r.ES-(NV.c-NV.s)*r.left; return {ret:r.val,sup,chain,ES:r.ES};}
+
+/* ================= UI ================= */
+const {F:fm,$,chart,log,modal,toast}=Core;
+let G={trials:0,pol:{},pts:{}};
+(async()=>{
+  const ctx=await Core.init("inventory","Sim 5 . Campus Pharmacy and Sun God");
+  G.rng=ctx.rng;G.sk=skus(ctx.rng);G.seed=ctx.seed;G.mu=Math.round(ctx.rng.uniform(2200,2700)/10)*10;G.sd=Math.round(ctx.rng.uniform(500,700)/10)*10;
+  G.sk.forEach(s=>G.pol[s.id]={type:"Q",Q:"",R:"",P:"",T:""});
+  log("scenario",{skus:G.sk,nv:{mu:G.mu,sd:G.sd}});
+  briefing();
+})();
+function steps(on){const L=["Briefing","Checkpoint","Part A policies","Part B newsvendor","Part B contracts","Debrief"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function skuTable(){return `<table class="t"><tr><th>Product</th><th>Daily demand mean</th><th>Daily sd</th><th>Lead time (days)</th><th>Unit cost</th><th>Order cost</th><th>Lost sale cost</th></tr>
+  ${G.sk.map(s=>`<tr><td>${s.name}</td><td>${s.d}</td><td>${s.sd}</td><td>${s.Lsd?s.Ltype:s.L}</td><td>${fm.$(s.c)}</td><td>${fm.$(s.S)}</td><td>${fm.$(s.p)}</td></tr>`).join("")}</table>`;}
+function briefing(){
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Campus Pharmacy and Sun God</h1><p>Part A: you set the reorder policy for four products at the campus pharmacy for one year (360 days) of random demand and, for some products, random lead times. Customers who find an empty shelf leave. Part B: you buy T-shirts for the Sun God Festival, a one time sale, and choose a supply contract.</p></div>
+  <div class="card"><h2>Part A products</h2>${skuTable()}<p class="small muted">Holding cost is ${HRATE*100}% of unit cost per year (360 days). You can use continuous review (order Q when inventory position falls to R) or periodic review (every P days order up to T). You get ${MAXTRIALS} practice runs on a practice year before the graded year.</p></div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Start</button></div>`;
+  $("#go").onclick=checkpoint;
+}
+function checkpoint(){
+  const ib=G.sk[0],sn=G.sk[3];
+  $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint (graded, 12 points)</h2>${skuTable()}
+  <div class="q"><div class="qt">1. ${ib.name}: what is the EOQ? (360 days a year)</div><input type="number" step="0.1" id="c1"></div>
+  <div class="q"><div class="qt">2. ${ib.name}: what reorder point R gives a 95% cycle service level? (z = 1.645)</div><input type="number" step="0.1" id="c2"></div>
+  <div class="q"><div class="qt">3. ${sn.name}: lead time is random (mean ${sn.L}, sd ${sn.Lsd}). What is the standard deviation of demand during lead time?</div><input type="number" step="0.01" id="c3"></div>
+  <div class="q"><div class="qt">4. ${ib.name}: a lost sale costs ${fm.$(ib.p)}. Is 95% service too high or too low for this product? One sentence. (saved)</div><textarea id="c4" rows="2"></textarea></div>
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="sub">Submit</button></div></div>`;
+  $("#sub").onclick=()=>{if(["c1","c2","c3"].some(i=>!$("#"+i).value)||$("#c4").value.trim().length<10){toast("Answer every question.");return;}
+    const T1=theory(ib),T3=theory(sn),c=[T1.eoq,ib.d*ib.L+1.645*T1.sL,T3.sL],a=[+$("#c1").value,+$("#c2").value,+$("#c3").value];
+    const pts=(Math.abs(a[0]-c[0])<=1?4:0)+(Math.abs(a[1]-c[1])<=1?4:0)+(Math.abs(a[2]-c[2])<=.1?4:0);
+    G.pts.check=pts;log("checkpoint",{answers:a,text:$("#c4").value.trim(),correct:c,pts,max:12},"checkpoint");
+    modal(`<h2>Checkpoint . ${pts} of 12</h2><p class="small">EOQ = √(2DS/H) = ${c[0].toFixed(1)} . R = dL + zσ<sub>L</sub> = ${c[1].toFixed(1)} (σ<sub>L</sub> = ${T1.sL.toFixed(2)}) . sunscreen σ<sub>L</sub> = √(Lσ<sub>d</sub>² + d²σ<sub>L</sub>²) = ${c[2].toFixed(2)}</p>`).then(partA);};
+}
+function partA(){
+  $("#app").innerHTML=steps(2)+`<div class="card">${skuTable()}</div>
+  <div class="grid g2" style="margin-top:16px">${G.sk.map(s=>`<div class="card gold"><h3>${s.name}</h3>
+    <div class="grid g3"><div><label>System</label><select data-k="${s.id}.type"><option value="Q">Continuous (Q, R)</option><option value="P">Periodic (P, T)</option></select></div>
+    <div class="qf_${s.id}"><label>Q</label><input type="number" data-k="${s.id}.Q"></div><div class="qf_${s.id}"><label>R</label><input type="number" data-k="${s.id}.R"></div>
+    <div class="pf_${s.id} hidden"><label>P (days)</label><input type="number" data-k="${s.id}.P"></div><div class="pf_${s.id} hidden"><label>T</label><input type="number" data-k="${s.id}.T"></div></div>
+    <div id="res_${s.id}" class="small" style="margin-top:8px"></div><canvas class="chart" id="cv_${s.id}" style="height:150px"></canvas></div>`).join("")}</div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><span class="muted small" id="tr"></span><button class="ghost" id="trial">Practice run</button><button class="gold" id="graded">Run the graded year</button></div>`;
+  const sync=()=>{G.sk.forEach(s=>{const P=G.pol[s.id];document.querySelectorAll(".qf_"+s.id).forEach(e=>e.classList.toggle("hidden",P.type!=="Q"));document.querySelectorAll(".pf_"+s.id).forEach(e=>e.classList.toggle("hidden",P.type!=="P"));});
+    $("#tr").textContent=`Practice runs left: ${MAXTRIALS-G.trials}  `;$("#trial").disabled=G.trials>=MAXTRIALS;};
+  document.querySelectorAll("[data-k]").forEach(e=>{const [id,f]=e.dataset.k.split(".");e.value=G.pol[id][f];e.oninput=()=>{G.pol[id][f]=f==="type"?e.value:e.value;sync();};});
+  sync();
+  const read=()=>{const out={};for(const s of G.sk){const P=G.pol[s.id];if(P.type==="Q"){const Q=+P.Q,R=+P.R;if(!(Q>0)||P.R===""||R<0)return null;out[s.id]={type:"Q",Q,R};}else{const p=Math.round(+P.P),T=+P.T;if(!(p>=1)||!(T>0))return null;out[s.id]={type:"P",P:p,T};}}return out;};
+  const show=(res,label)=>{G.sk.forEach(s=>{const r=res[s.id];$("#res_"+s.id).innerHTML=`<b>${label}</b> . total ${fm.$(r.total)} (hold ${fm.$(r.cost.hold)}, order ${fm.$(r.cost.order)}, lost sales ${fm.$(r.cost.short)}) . ${r.orders} orders . fill rate ${fm.pct(r.fill)} . cycle service ${fm.pct(r.csl)}`;
+    chart($("#cv_"+s.id),{series:[{data:r.trace,width:1.2}],ymin:0});});};
+  $("#trial").onclick=()=>{const pol=read();if(!pol){toast("Fill in every policy.");return;}if(G.trials>=MAXTRIALS)return;G.trials++;
+    const res={};G.sk.forEach(s=>res[s.id]=simSKU(s,pol[s.id],draws(G.seed+"|practice"+G.trials,s)));show(res,"Practice run "+G.trials);
+    log("practice",{run:G.trials,policy:pol,results:Object.fromEntries(G.sk.map(s=>[s.id,{total:res[s.id].total,fill:res[s.id].fill,csl:res[s.id].csl,cost:res[s.id].cost}]))},"A-practice");sync();};
+  $("#graded").onclick=async()=>{const pol=read();if(!pol){toast("Fill in every policy.");return;}
+    const ok=await modal("<h2>Run the graded year?</h2><p>Your policies are final after this.</p>",[{label:"Cancel",cls:"ghost"},{label:"Run it",cls:"gold"}]);if(!ok)return;
+    const res={},bench={},naive={};let me=0,b=0,n=0;
+    G.sk.forEach(s=>{const dr=draws(G.seed+"|graded",s);res[s.id]=simSKU(s,pol[s.id],dr);const T=theory(s);
+      bench[s.id]=simSKU(s,optimize(s,dr),dr);naive[s.id]=simSKU(s,{type:"Q",Q:Math.round(T.eoq),R:Math.round(s.d*s.L)},dr);me+=res[s.id].total;b+=bench[s.id].total;n+=naive[s.id].total;});
+    const frac=Math.max(0,Math.min(1,(n-me)/((n-b)||1)));G.pts.A=Math.round(36*Math.pow(frac,1.5));
+    G.A={policy:pol,me,bench:b,naive:n,res:Object.fromEntries(G.sk.map(s=>[s.id,{total:res[s.id].total,cost:res[s.id].cost,fill:res[s.id].fill,csl:res[s.id].csl,orders:res[s.id].orders,benchTotal:bench[s.id].total,naiveTotal:naive[s.id].total}]))};
+    log("graded",{...G.A,pts:G.pts.A,max:36},"A-graded");
+    show(res,"Graded year");
+    modal(`<h2>Graded year . ${G.pts.A} of 36</h2><table class="t"><tr><th>Product</th><th>You</th><th>EOQ, no safety stock</th><th>Benchmark</th></tr>
+      ${G.sk.map(s=>`<tr><td>${s.name}</td><td>${fm.$(res[s.id].total)}</td><td>${fm.$(naive[s.id].total)}</td><td>${fm.$(bench[s.id].total)}</td></tr>`).join("")}
+      <tr><td><b>Total</b></td><td><b>${fm.$(me)}</b></td><td>${fm.$(n)}</td><td>${fm.$(b)}</td></tr></table>`).then(partB1);};
+}
+function partB1(){
+  const z=Core.St.invPhi((NV.p-NV.w)/(NV.p-NV.s));
+  $("#app").innerHTML=steps(3)+`<div class="hero"><h1>Sun God Festival shirts</h1><p>You sell festival shirts for $${NV.p}. You buy them for $${NV.w}. Leftovers after the festival sell to a liquidator for $${NV.s}. You order once, months ahead. Demand is roughly normal with mean ${fm.n(G.mu)} and standard deviation ${fm.n(G.sd)}.</p></div>
+  <div class="card gold"><div class="q"><div class="qt">1. What is the critical ratio?</div><input type="number" step="0.001" id="n1"></div>
+  <div class="q"><div class="qt">2. How many shirts do you order?</div><input type="number" id="n2"></div>
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="sub">Submit order</button></div></div>`;
+  $("#sub").onclick=()=>{if(!$("#n1").value||!$("#n2").value){toast("Answer both.");return;}
+    const cr=(NV.p-NV.w)/(NV.p-NV.s),Qs=G.mu+z*G.sd,Q=+$("#n2").value;
+    const mine=nvProfit(Q,G.mu,G.sd,NV.p-NV.w,NV.w-NV.s).val,best=nvProfit(Qs,G.mu,G.sd,NV.p-NV.w,NV.w-NV.s).val;
+    const pts=(Math.abs(+$("#n1").value-cr)<=.005?3:0)+Math.round(5*Math.max(0,1-(best-mine)/(best*.05)));
+    // one simulated festival plus 1000 for context
+    const r=Core.RNG(G.seed+"|fest");const reals=[];for(let i=0;i<1000;i++){const D=Math.max(0,Math.round(r.normal(G.mu,G.sd)));const s=Math.min(D,Q);reals.push(NV.p*s+NV.s*(Q-s)-NV.w*Q);}
+    G.pts.B1=pts;G.B1={cr:+$("#n1").value,Q,correct:{cr,Q:Qs},expProfit:mine,bestExp:best};log("newsvendor",{...G.B1,pts,max:8},"B1");
+    modal(`<h2>Order placed . ${pts} of 8</h2><p class="small">Critical ratio = (p − w) / (p − s) = ${cr.toFixed(3)} → z = ${z.toFixed(3)} → Q* = ${fm.n(Qs)}.</p>
+     <p>Expected profit with your order: <b>${fm.$(mine)}</b> (best possible ${fm.$(best)}).</p><p class="small">Across 1,000 simulated festivals your profit ranged from ${fm.$(Math.min(...reals))} to ${fm.$(Math.max(...reals))}. One festival is luck. The expected value is the decision.</p>`).then(partB2);};
+}
+function partB2(){
+  const C=contracts();
+  $("#app").innerHTML=steps(4)+`<div class="card"><h2>The supplier offers three contracts</h2><p>The supplier makes shirts for $${NV.c}. Pick a contract and an order quantity. You are scored on your own expected profit and on how much of the best possible <b>total chain</b> profit your choice captures.</p>
+  <table class="t"><tr><th>Contract</th><th>Terms</th></tr>${Object.entries(C).map(([k,c])=>`<tr><td>${c.name}</td><td style="text-align:left">${c.desc}</td></tr>`).join("")}</table>
+  <div class="grid g2" style="margin-top:12px"><div><label>Your contract</label><select id="k"><option value="">Choose</option>${Object.entries(C).map(([k,c])=>`<option value="${k}">${c.name}</option>`).join("")}</select></div><div><label>Order quantity</label><input type="number" id="q"></div></div></div>
+  <div class="card gold" style="margin-top:16px"><h2>Now you are the supplier</h2><p>You keep the wholesale price at $10. What buyback price b makes the retailer order the quantity that is best for the whole chain? (The retailer gets b for each leftover. Your own salvage value for returns is $${NV.s}.)</p>
+   <label>Buyback price b ($)</label><input type="number" step="0.01" id="b"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="sub">Submit</button></div>`;
+  $("#sub").onclick=()=>{const k=$("#k").value,Q=+$("#q").value,b=+$("#b").value;if(!k||!(Q>0)||!$("#b").value){toast("Answer every part.");return;}
+    const zc=Core.St.invPhi((NV.p-NV.c)/(NV.p-NV.s)),Qc=G.mu+zc*G.sd,chainBest=contractEval("whole",Qc,G.mu,G.sd).chain;
+    const best={};for(const kk in C){const u=C[kk].ret.u,o=C[kk].ret.o,q=G.mu+Core.St.invPhi(u/(u+o))*G.sd;best[kk]={Q:q,...contractEval(kk,q,G.mu,G.sd)};}
+    const mine=contractEval(k,Q,G.mu,G.sd),bestRet=Math.max(...Object.values(best).map(x=>x.ret));
+    const bStar=NV.p-(NV.p-10)*(NV.p-NV.s)/(NV.p-NV.c);
+    const pRet=Math.round(4*Math.max(0,1-(bestRet-mine.ret)/(bestRet*.08))),pChain=Math.round(4*Math.max(0,Math.min(1,mine.chain/chainBest))**4),pB=Math.abs(b-bStar)<=.05?8:0;
+    G.pts.B2=pRet+pChain;G.pts.B3=pB;G.B2={contract:k,Q,mine,best,chainBest,Qc,b,bStar};
+    log("contracts",{...G.B2,pts:{retailer:pRet,chain:pChain,buyback:pB},max:16},"B2");
+    modal(`<h2>Contracts . ${pRet+pChain+pB} of 16</h2><table class="t"><tr><th>Contract</th><th>Retailer best Q</th><th>Retailer profit</th><th>Supplier profit</th><th>Chain profit</th></tr>
+     ${Object.entries(best).map(([kk,x])=>`<tr><td>${C[kk].name}</td><td>${fm.n(x.Q)}</td><td>${fm.$(x.ret)}</td><td>${fm.$(x.sup)}</td><td>${fm.$(x.chain)}</td></tr>`).join("")}
+     <tr><td><b>Integrated chain</b></td><td>${fm.n(Qc)}</td><td colspan="2"></td><td><b>${fm.$(chainBest)}</b></td></tr></table>
+     <p class="small">Your choice: ${C[k].name}, Q = ${fm.n(Q)} → your profit ${fm.$(mine.ret)}, chain ${fm.$(mine.chain)}.<br>Coordinating buyback: (p − w)/(p − b) = (p − c)/(p − s) → b = ${bStar.toFixed(2)}.</p>`).then(debrief);};
+}
+function debrief(){
+  const auto=(G.pts.check||0)+(G.pts.A||0)+(G.pts.B1||0)+(G.pts.B2||0)+(G.pts.B3||0);
+  $("#app").innerHTML=steps(5)+`<div class="grid g4" style="margin-bottom:16px"><div class="kpi gold"><div class="l">Checkpoint</div><div class="v">${G.pts.check} / 12</div></div>
+   <div class="kpi gold"><div class="l">Pharmacy year</div><div class="v">${G.pts.A} / 36</div></div><div class="kpi gold"><div class="l">Newsvendor</div><div class="v">${G.pts.B1} / 8</div></div>
+   <div class="kpi gold"><div class="l">Contracts</div><div class="v">${G.pts.B2+G.pts.B3} / 16</div></div></div>
+  <div class="card"><h2>Debrief (graded by your instructor)</h2>
+  ${[["d1","For which product did you choose periodic review, if any, and why? If none, when would periodic review be better?"],["d2","Random lead time for sunscreen: how did it change your safety stock and what did it cost?"],
+     ["d3","Your service level choice: how did the cost of a lost sale change the right service level by product?"],["d4","Why does a wholesale price contract leave money on the table, and how do buyback and revenue sharing fix it?"]]
+     .map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
+  $("#fin").onclick=async()=>{const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
+    if(!ok){toast("Write at least a full sentence for each question.");return;}
+    $("#fin").disabled=true;
+    const saved=await Core.finish({score:auto,scoreDetail:{checkpoint:G.pts.check,pharmacy:G.pts.A,newsvendor:G.pts.B1,contracts:G.pts.B2,buyback:G.pts.B3,maxAuto:72,debriefMax:28},
+      partA:G.A,practiceRuns:G.trials,newsvendor:G.B1,contracts:G.B2,debrief:ans});
+    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief (28 points) is graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);};
+}
+</script></body></html>

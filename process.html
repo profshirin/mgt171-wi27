@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Triton Biolab . Process analysis</title>
+<link rel="stylesheet" href="../assets/common.css">
+<script src="../config.js"></script><script src="../assets/common.js"></script>
+<style>
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.st{background:#fff;border:2px solid var(--navy);border-radius:10px;padding:8px 12px;min-width:120px;text-align:center}
+.st b{color:var(--navy)} .st .qn{font-size:22px;font-weight:800;color:var(--dgold)}
+.arr{font-size:22px;color:var(--dgold);font-weight:800}
+.ctl{display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;margin:4px 0}
+.ctl button{padding:4px 10px}
+</style>
+</head><body>
+<main id="app"></main>
+<script>
+"use strict";
+/* ================= MODEL ================= */
+const DT=0.1, KITS_PER_ORDER=60, LAST_DAY=300, LOCK_DAY=250, START_DAY=50;
+const STN={S1:{name:"Prep",cost:90000},S2:{name:"Assay",cost:80000},S3:{name:"Analysis",cost:100000}};
+const RETIRE=10000, KIT_COST=5, KIT_FIXED=1000, KIT_LT=4, INT=0.10/365;
+const TIME={S1:{s:.6,r:.035},S2a:{s:.4,r:.02},S2b:{s:.3,r:.012},S3:{s:.5,r:.03}};
+const CONTRACTS={1:{name:"Standard",price:750,quote:7,max:14},2:{name:"Priority",price:1000,quote:2,max:4},3:{name:"Express",price:1250,quote:1,max:2}};
+function lambda(sc,d){if(d<150)return 3+(sc.peak-3)*d/150;if(d<210)return sc.peak;return sc.peak+(sc.end-sc.peak)*(d-210)/90;}
+function scenario(rng){
+  const sc={peak:rng.uniform(11,14),end:rng.uniform(5,7),arrivals:[]};
+  for(let d=0;d<LAST_DAY;d++){const n=rng.poisson(lambda(sc,d));const a=[];for(let i=0;i<n;i++)a.push(d+rng());a.sort((x,y)=>x-y);sc.arrivals.push(a);}
+  sc.pseed=Math.floor(rng()*1e9);return sc;
+}
+function initState(sc){
+  return {t:0,day:0,cash:200000,m:{S1:1,S2:1,S3:1},busy:{S1:[],S2:[],S3:[]},q:{S1:[],S2:[],S3:[]},kitWait:[],
+    kits:2400,onOrder:0,orderDue:null,pol:{lots:1,prio:"fifo",contract:1,rop:1200,oq:3000},
+    rng:Core.RNG("proc"+sc.pseed),nextOrder:1,days:[],dayAcc:null,wip:0,done:[],events:[]};
+}
+function newDayAcc(){return {arr:0,acc:0,comp:0,lt:[],rev:0,busy:{S1:0,S2:0,S3:0},cap:{S1:0,S2:0,S3:0},qsum:{S1:0,S2:0,S3:0,K:0},n:0,wip:0,kitBuy:0};}
+function release(st,o){ // order gets kits and enters S1 as lots
+  const k=st.pol.lots,size=KITS_PER_ORDER/k;o.lotsLeft=k;
+  for(let i=0;i<k;i++)st.q.S1.push({o,kits:size,step:1,tIn:st.t});
+}
+function procTime(st,stn,lot){const T=stn==="S1"?TIME.S1:stn==="S3"?TIME.S3:(lot.step===2?TIME.S2a:TIME.S2b);return (T.s+T.r*lot.kits)*st.rng.uniform(.7,1.3)/24;} // days
+function pick(st,stn){
+  const q=st.q[stn];if(!q.length)return null;
+  if(stn==="S2"&&st.pol.prio!=="fifo"){const want=st.pol.prio==="step2"?2:4;const i=q.findIndex(l=>l.step===want);if(i>=0)return q.splice(i,1)[0];}
+  return q.shift();
+}
+function advance(sc,st,toDay,ctrl){
+  while(st.t<toDay-1e-9){
+    const day=Math.floor(st.t+1e-9);
+    if(!st.dayAcc)st.dayAcc=newDayAcc();
+    // arrivals in [t,t+dt)
+    const t1=Math.min(st.t+DT/24,day+1);
+    const arr=sc.arrivals[day]||[];
+    for(const a of arr){if(a>=st.t-1e-12&&a<t1-1e-12){
+      const o={id:st.nextOrder++,arr:a,contract:st.pol.contract};st.dayAcc.arr++;st.wip++;
+      if(st.kits>=KITS_PER_ORDER){st.kits-=KITS_PER_ORDER;release(st,o);}else st.kitWait.push(o);}}
+    // kit delivery
+    if(st.orderDue!=null&&st.t>=st.orderDue-1e-9){st.kits+=st.onOrder;st.onOrder=0;st.orderDue=null;
+      while(st.kitWait.length&&st.kits>=KITS_PER_ORDER){st.kits-=KITS_PER_ORDER;release(st,st.kitWait.shift());}}
+    // reorder
+    if(st.orderDue==null&&st.kits<=st.pol.rop&&st.pol.oq>0){const c=KIT_FIXED+KIT_COST*st.pol.oq;
+      if(st.cash>=c){st.cash-=c;st.onOrder=st.pol.oq;st.orderDue=st.t+KIT_LT;st.dayAcc.kitBuy+=c;}}
+    // stations
+    for(const s of ["S1","S2","S3"]){
+      const B=st.busy[s];
+      for(let i=B.length-1;i>=0;i--){B[i].rem-=(t1-st.t);if(B[i].rem<=1e-12){const lot=B[i].lot;B.splice(i,1);finishLot(st,s,lot,t1);}}
+      while(B.length<st.m[s]){const lot=pick(st,s);if(!lot)break;B.push({lot,rem:procTime(st,s,lot)});}
+      const dt=t1-st.t;st.dayAcc.busy[s]+=Math.min(B.length,st.m[s])*dt;st.dayAcc.cap[s]+=st.m[s]*dt;st.dayAcc.qsum[s]+=st.q[s].length*dt;
+    }
+    st.dayAcc.qsum.K+=st.kitWait.length*(t1-st.t);st.dayAcc.wip+=st.wip*(t1-st.t);
+    st.t=t1;
+    if(st.t>=day+1-1e-9){ // close day
+      st.cash+=st.cash>0?st.cash*INT:0;
+      const A=st.dayAcc;
+      st.days.push({day,arr:A.arr,comp:A.comp,lt:A.lt.length?A.lt.reduce((a,b)=>a+b,0)/A.lt.length:null,rev:A.rev,revPerJob:A.comp?A.rev/A.comp:null,
+        util:{S1:A.busy.S1/(A.cap.S1||1),S2:A.busy.S2/(A.cap.S2||1),S3:A.busy.S3/(A.cap.S3||1)},
+        q:{S1:A.qsum.S1,S2:A.qsum.S2,S3:A.qsum.S3,K:A.qsum.K},wip:A.wip,kits:st.kits,cash:st.cash,m:{...st.m},kitBuy:A.kitBuy});
+      st.dayAcc=null;st.day=day+1;
+      if(ctrl)ctrl(st);
+    }
+  }
+}
+function finishLot(st,s,lot,t){
+  if(s==="S1"){lot.step=2;st.q.S2.push(lot);}
+  else if(s==="S2"&&lot.step===2){lot.step=3;st.q.S3.push(lot);}
+  else if(s==="S3"){lot.step=4;st.q.S2.push(lot);}
+  else { // step 4 done
+    const o=lot.o;o.lotsLeft--;
+    if(o.lotsLeft===0){const lt=t-o.arr,C=CONTRACTS[o.contract];
+      const rev=lt<=C.quote?C.price:lt>=C.max?0:C.price*(C.max-lt)/(C.max-C.quote);
+      st.cash+=rev;st.wip--;const A=st.dayAcc||(st.dayAcc=newDayAcc());A.comp++;A.lt.push(lt);A.rev+=rev;}
+  }
+}
+function buy(st,s){if(st.cash<STN[s].cost)return false;st.cash-=STN[s].cost;st.m[s]++;return true;}
+function sell(st,s){if(st.m[s]<=1)return false;st.cash+=RETIRE;st.m[s]--;return true;}
+/* benchmark: adaptive heuristic with lookahead on the true demand curve */
+function heuristic(sc,thr,lots,contractLT){
+  const st=initState(sc);
+  const ctrl=s=>{
+    if(s.day<START_DAY)return;
+    if(s.day===START_DAY){s.pol.lots=lots;}
+    if(s.day>=LOCK_DAY)return;
+    const lamAhead=Math.max(lambda(sc,s.day),lambda(sc,Math.min(299,s.day+15)));
+    const k=lots,load={S1:k*TIME.S1.s+TIME.S1.r*60,S2:k*(TIME.S2a.s+TIME.S2b.s)+(TIME.S2a.r+TIME.S2b.r)*60,S3:k*TIME.S3.s+TIME.S3.r*60};
+    for(const st_ of ["S1","S2","S3"]){const need=lamAhead*load[st_]/24/thr;if(need>s.m[st_]&&s.day<215)buy(s,st_);
+      if(s.day>=215&&lambda(sc,s.day+10)*load[st_]/24/thr<s.m[st_]-1)sell(s,st_);}
+    const rate=lambda(sc,s.day)*60;s.pol.rop=Math.round(rate*(KIT_LT+1.5));s.pol.oq=Math.max(600,Math.min(Math.round(rate*12/60)*60,Math.floor((s.cash-20000)/KIT_COST/60)*60));
+    const recent=s.days.slice(-5).map(d=>d.lt).filter(x=>x!=null);const lt=recent.length?Math.max(...recent):9;
+    s.pol.contract=lt<contractLT[0]?3:lt<contractLT[1]?2:1;
+  };
+  advance(sc,st,LAST_DAY,ctrl);return st;
+}
+function benchmark(sc){let best=null;for(const thr of [.6,.7,.8])for(const lots of [1,2,3])for(const c of [[.8,1.8],[0,1.6],[0,0]]){
+  const st=heuristic(sc,thr,lots,c);if(!best||st.cash>best.cash)best={cash:st.cash,thr,lots,c};}return best;}
+function doNothing(sc){const st=initState(sc);advance(sc,st,LAST_DAY,null);return st.cash;}
+
+/* ================= UI ================= */
+const {F:fm,$,chart,log,modal,toast}=Core;
+let G={running:false,speed:2,phase:0};
+(async()=>{
+  const ctx=await Core.init("process","Sim 2 . Triton Biolab");
+  G.sc=scenario(ctx.rng);G.st=initState(G.sc);
+  advance(G.sc,G.st,START_DAY,null);
+  log("scenario",{peak:G.sc.peak,end:G.sc.end});
+  briefing();
+})();
+function steps(on){const L=["Briefing","Days 50 to 100","Checkpoint","Days 100 to 250","Days 250 to 300 (locked)","Debrief"];
+  return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
+function briefing(){
+  $("#app").innerHTML=steps(0)+`<div class="hero"><h1>Triton Biolab</h1><p>You run a lab that tests water samples for San Diego beach agencies. Each order is 60 test kits. Orders flow Prep → Assay → Analysis → Assay again. The lab has run for 50 days. You take over on day 50 and manage until day 250. After day 250 your settings are locked and the lab runs on its own to day 300. Your score is your cash on day 300.</p></div>
+  <div class="grid g2"><div class="card"><h2>The process</h2>
+   <div class="flow"><div class="st"><b>Kits</b><br>stock</div><span class="arr">→</span><div class="st"><b>S1 Prep</b><br>${fm.$(STN.S1.cost)}</div><span class="arr">→</span><div class="st"><b>S2 Assay</b><br>${fm.$(STN.S2.cost)}</div><span class="arr">→</span><div class="st"><b>S3 Analysis</b><br>${fm.$(STN.S3.cost)}</div><span class="arr">→</span><div class="st"><b>S2 Assay</b><br>step 4</div></div>
+   <table class="t" style="margin-top:10px"><tr><th>Step</th><th>Setup per lot (hours)</th><th>Hours per kit</th></tr>
+   <tr><td>1 . S1 Prep</td><td>${TIME.S1.s}</td><td>${TIME.S1.r}</td></tr><tr><td>2 . S2 Assay</td><td>${TIME.S2a.s}</td><td>${TIME.S2a.r}</td></tr>
+   <tr><td>3 . S3 Analysis</td><td>${TIME.S3.s}</td><td>${TIME.S3.r}</td></tr><tr><td>4 . S2 Assay again</td><td>${TIME.S2b.s}</td><td>${TIME.S2b.r}</td></tr></table>
+   <p class="small muted">Times vary ±30% at random. Machines run 24 hours a day. Machines sell back for ${fm.$(RETIRE)}. You can only buy a machine with cash on hand. Cash earns 10% a year.</p></div>
+  <div class="card gold"><h2>Your levers</h2><ul>
+   <li><b>Machines</b> at each station.</li><li><b>Lot size</b> . split each order of 60 kits into 1, 2, 3 or 4 lots. Smaller lots flow faster but need more setups.</li>
+   <li><b>Priority at S2</b> . first in first out, step 2 first, or step 4 first.</li>
+   <li><b>Contract</b> for new orders.</li><li><b>Kit ordering</b> . reorder point and order quantity. Kits cost ${fm.$(KIT_COST)} each plus ${fm.$(KIT_FIXED)} per order and arrive in ${KIT_LT} days. Orders with no kits wait.</li></ul>
+   <table class="t"><tr><th>Contract</th><th>Price</th><th>Quoted lead time</th><th>Pays zero at</th></tr>${Object.values(CONTRACTS).map(c=>`<tr><td>${c.name}</td><td>${fm.$(c.price)}</td><td>${c.quote} days</td><td>${c.max} days</td></tr>`).join("")}</table>
+   <p class="small muted">Revenue falls in a straight line between the quoted lead time and the zero point. Lead time runs from order arrival to completion of its last lot, including any wait for kits.</p></div></div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="gold" id="go">Take over the lab</button></div>`;
+  $("#go").onclick=()=>{G.phase=1;G.stopAt=100;game();};
+}
+function game(){
+  const st=G.st;
+  $("#app").innerHTML=steps(G.phase===1?1:G.phase===3?3:4)+`
+  <div class="row" style="justify-content:space-between">
+   <h2 style="margin:0;color:var(--navy)">Day <span id="day"></span></h2>
+   <div class="row"><button id="play" class="gold">▶ Run</button><label style="margin:0">Speed</label>
+   <select id="spd" style="width:auto"><option value="0.5">0.5 day/s</option><option value="2" selected>2 days/s</option><option value="5">5 days/s</option><option value="10">10 days/s</option></select></div></div>
+  <div class="grid g4" style="margin:12px 0" id="kpis"></div>
+  <div class="grid g2">
+   <div class="card gold" id="ctlCard"><h2>Controls ${G.phase>=4?'<span class="pill bad">locked</span>':""}</h2>
+    ${["S1","S2","S3"].map(s=>`<div class="ctl"><div><b>${s} ${STN[s].name}</b> <span class="muted small">(${fm.$(STN[s].cost)})</span></div><span class="pill" id="m_${s}"></span><button data-b="${s}">Buy</button><button class="ghost" data-s="${s}">Sell</button></div>`).join("")}
+    <div class="grid g2"><div><label>Lots per order</label><select id="lots">${[1,2,3,4].map(k=>`<option value="${k}">${k} lot${k>1?"s":""} of ${60/k} kits</option>`).join("")}</select></div>
+     <div><label>Priority at S2</label><select id="prio"><option value="fifo">First in first out</option><option value="step2">Step 2 first</option><option value="step4">Step 4 first</option></select></div>
+     <div><label>Contract for new orders</label><select id="ctr">${Object.keys(CONTRACTS).map(k=>`<option value="${k}">${CONTRACTS[k].name} ${fm.$(CONTRACTS[k].price)}</option>`).join("")}</select></div>
+     <div><label>Kit reorder point</label><input type="number" id="rop" step="60" min="0"></div>
+     <div><label>Kit order quantity</label><input type="number" id="oq" step="60" min="0"></div>
+     <div style="align-self:end"><button id="apply" class="gold">Apply settings</button></div></div>
+    <p class="small muted" id="lockNote">${G.phase>=4?"Settings are locked. The lab runs on its own to day 300.":"Machines change right away. Other settings apply when you press Apply."}</p></div>
+   <div class="card"><h2>Live floor</h2><div class="flow" id="floor"></div>
+    <label>Chart</label><select id="metric">
+     <option value="arr">Orders arriving per day</option><option value="lt">Average lead time (days)</option><option value="util">Utilization by station</option>
+     <option value="q">Lots waiting by station (daily average)</option><option value="rev">Revenue per order</option><option value="kits">Kit inventory</option><option value="cash">Cash</option><option value="wip">Orders in the lab (WIP)</option></select>
+    <canvas class="chart" id="cv"></canvas><div class="legend" id="lg"></div></div></div>
+  <div class="card" style="margin-top:16px"><h3>Daily data</h3><div class="scroll" id="tbl"></div></div>`;
+  ["lots","prio","ctr","rop","oq"].forEach(id=>{});
+  $("#lots").value=st.pol.lots;$("#prio").value=st.pol.prio;$("#ctr").value=st.pol.contract;$("#rop").value=st.pol.rop;$("#oq").value=st.pol.oq;
+  document.querySelectorAll("[data-b]").forEach(b=>b.onclick=()=>{if(G.phase>=4)return;const s=b.dataset.b;if(buy(st,s)){log("buy",{station:s,machines:st.m[s],cash:st.cash},st.day);toast("Bought a machine at "+s);}else toast("Not enough cash.");render();});
+  document.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{if(G.phase>=4)return;const s=b.dataset.s;if(sell(st,s)){log("sell",{station:s,machines:st.m[s],cash:st.cash},st.day);toast("Sold a machine at "+s);}else toast("Each station needs at least one machine.");render();});
+  $("#apply").onclick=()=>{if(G.phase>=4)return;const p={lots:+$("#lots").value,prio:$("#prio").value,contract:+$("#ctr").value,rop:Math.max(0,+$("#rop").value||0),oq:Math.max(0,+$("#oq").value||0)};
+    st.pol=p;log("policy",p,st.day);toast("Settings applied on day "+st.day);};
+  if(G.phase>=4)document.querySelectorAll("#ctlCard button,#ctlCard select,#ctlCard input").forEach(x=>x.disabled=true);
+  $("#metric").onchange=render;$("#spd").onchange=()=>G.speed=+$("#spd").value;G.speed=+$("#spd").value;
+  $("#play").onclick=()=>{G.running=!G.running;$("#play").textContent=G.running?"❚❚ Pause":"▶ Run";if(G.running){log("run",{speed:G.speed},st.day);loop();}};
+  render();
+}
+function loop(){
+  if(!G.running)return;
+  const st=G.st,step=G.speed/20;
+  const target=Math.min(G.stopAt,st.t+step);
+  advance(G.sc,st,target,null);
+  render();
+  if(st.t>=G.stopAt-1e-9){G.running=false;$("#play").textContent="▶ Run";onStop();return;}
+  setTimeout(loop,50);
+}
+function onStop(){
+  const st=G.st;
+  if(G.phase===1&&st.day>=100){log("snapshot",snap(),st.day);checkpoint();}
+  else if(G.phase===3&&st.day>=LOCK_DAY){log("snapshot",snap(),st.day);modal(`<h2>Day ${LOCK_DAY}. Settings locked.</h2><p>From here the lab runs on its own until day ${LAST_DAY}. Demand is falling. Whatever machines, contract and kit policy you have now stay in place.</p>`).then(()=>{G.phase=4;G.stopAt=LAST_DAY;game();$("#spd").value="10";G.speed=10;});}
+  else if(G.phase===4&&st.day>=LAST_DAY)debrief();
+}
+function snap(){const st=G.st;return {day:st.day,cash:Math.round(st.cash),m:st.m,pol:st.pol,kits:st.kits,wip:st.wip,last10:st.days.slice(-10).map(d=>({day:d.day,arr:d.arr,comp:d.comp,lt:d.lt,rev:d.rev,util:d.util,q:d.q,wip:d.wip}))};}
+function render(){
+  const st=G.st,D=st.days,last=D.slice(-5);
+  $("#day").textContent=st.day+(G.phase>=4?" (locked)":"");
+  const avg=(f)=>{const v=last.map(f).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;};
+  $("#kpis").innerHTML=`<div class="kpi"><div class="l">Cash</div><div class="v">${fm.$(st.cash)}</div></div>
+   <div class="kpi blue"><div class="l">Orders in lab</div><div class="v">${st.wip}</div></div>
+   <div class="kpi ${avg(d=>d.lt)>CONTRACTS[st.pol.contract].quote?"bad":"good"}"><div class="l">Lead time (5 day avg)</div><div class="v">${avg(d=>d.lt)!=null?avg(d=>d.lt).toFixed(2)+" d":"–"}</div></div>
+   <div class="kpi ${st.kitWait.length?"bad":""}"><div class="l">Kits on hand</div><div class="v">${fm.n(st.kits)}${st.onOrder?` <span class="small muted">+${st.onOrder} due</span>`:""}</div></div>`;
+  ["S1","S2","S3"].forEach(s=>{const e=$("#m_"+s);if(e)e.textContent=st.m[s]+" machine"+(st.m[s]>1?"s":"");});
+  $("#floor").innerHTML=`<div class="st"><b>Waiting for kits</b><div class="qn">${st.kitWait.length}</div>orders</div><span class="arr">→</span>`+["S1","S2","S3"].map(s=>`<div class="st"><b>${s}</b><div class="qn">${st.q[s].length}</div>lots waiting<br><span class="small">${st.busy[s].length}/${st.m[s]} busy</span></div>`).join('<span class="arr">→</span>');
+  const x=D.map(d=>d.day),m=$("#metric").value;let ser;
+  if(m==="arr")ser=[{name:"Orders arriving",data:D.map(d=>d.arr),points:true,width:1}];
+  else if(m==="lt")ser=[{name:"Lead time",data:D.map(d=>d.lt)}];
+  else if(m==="util")ser=["S1","S2","S3"].map(s=>({name:s,data:D.map(d=>d.util[s])}));
+  else if(m==="q")ser=["S1","S2","S3"].map(s=>({name:s,data:D.map(d=>d.q[s])})).concat([{name:"Orders waiting for kits",data:D.map(d=>d.q.K)}]);
+  else if(m==="rev")ser=[{name:"Revenue per completed order",data:D.map(d=>d.revPerJob),points:true,width:1}];
+  else if(m==="kits")ser=[{name:"Kits at day end",data:D.map(d=>d.kits)}];
+  else if(m==="cash")ser=[{name:"Cash",data:D.map(d=>d.cash)}];
+  else ser=[{name:"Average orders in lab",data:D.map(d=>d.wip)}];
+  chart($("#cv"),{series:ser,x,xmax:LAST_DAY,ymin:m==="util"?0:undefined,ymax:m==="util"?1.05:undefined,legendEl:$("#lg"),
+    vlines:[{x:START_DAY,label:"you start"},{x:LOCK_DAY,label:"lock",color:"#c62828"}],
+    hlines:m==="lt"?[{y:CONTRACTS[st.pol.contract].quote,label:"quoted",color:"#2e7d32"},{y:CONTRACTS[st.pol.contract].max,label:"zero pay",color:"#c62828"}]:[]});
+  if(!G._tblDay||G._tblDay!==st.day){G._tblDay=st.day;
+    $("#tbl").innerHTML=`<table class="t"><tr><th>Day</th><th>Arrivals</th><th>Completed</th><th>Avg lead time</th><th>Revenue</th><th>Util S1</th><th>Util S2</th><th>Util S3</th><th>Avg WIP</th><th>Kits</th><th>Machines</th><th>Cash</th></tr>
+    ${D.slice().reverse().map(d=>`<tr><td>${d.day}</td><td>${d.arr}</td><td>${d.comp}</td><td>${d.lt!=null?d.lt.toFixed(2):"–"}</td><td>${fm.$(d.rev)}</td><td>${fm.pct(d.util.S1,0)}</td><td>${fm.pct(d.util.S2,0)}</td><td>${fm.pct(d.util.S3,0)}</td><td>${d.wip.toFixed(1)}</td><td>${d.kits}</td><td>${d.m.S1}/${d.m.S2}/${d.m.S3}</td><td>${fm.$(d.cash)}</td></tr>`).join("")}</table>`;}
+}
+function checkpoint(){
+  const st=G.st,D=st.days.slice(90,100);
+  const TH=D.reduce((a,d)=>a+d.comp,0)/10,WIP=D.reduce((a,d)=>a+d.wip,0)/10;
+  const peak=Math.round(G.sc.peak*10)/10;
+  $("#app").innerHTML=steps(2)+`<div class="card"><h2>Checkpoint on day 100 (graded)</h2>
+  <p>Data for days 90 to 99:</p>
+  <table class="t" style="max-width:640px"><tr><th>Day</th><th>Completed orders</th><th>Average orders in lab (WIP)</th></tr>${D.map(d=>`<tr><td>${d.day}</td><td>${d.comp}</td><td>${d.wip.toFixed(2)}</td></tr>`).join("")}</table>
+  <div class="q"><div class="qt">1. Use Little's Law to estimate the average lead time (days) over these 10 days.</div><input type="number" step="0.01" id="k1"></div>
+  <div class="q"><div class="qt">2. Market research says demand will level off near ${peak} orders a day. With <b>one lot per order</b>, how many machines does each station need so that utilization stays at or below 100%? (Use the setup and per kit times. S2 does steps 2 and 4.)</div>
+   <div class="grid g3"><div><label>S1</label><input type="number" id="k2a"></div><div><label>S2</label><input type="number" id="k2b"></div><div><label>S3</label><input type="number" id="k2c"></div></div></div>
+  <div class="q"><div class="qt">3. If you split each order into 3 lots instead, how many hours of S1 time does one order need?</div><input type="number" step="0.01" id="k3"></div>
+  <div class="q"><div class="qt">4. Your plan for days 100 to 250, and why (saved for grading).</div><textarea id="k4" rows="3"></textarea></div>
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="sub">Submit and continue</button></div></div>`;
+  $("#sub").onclick=()=>{
+    const a={lt:+$("#k1").value,S1:+$("#k2a").value,S2:+$("#k2b").value,S3:+$("#k2c").value,h3:+$("#k3").value,plan:$("#k4").value.trim()};
+    if(!$("#k1").value||!$("#k3").value||a.plan.length<20){toast("Answer every question.");return;}
+    const need=s=>Math.ceil(peak*(s==="S1"?TIME.S1.s+60*TIME.S1.r:s==="S2"?TIME.S2a.s+TIME.S2b.s+60*(TIME.S2a.r+TIME.S2b.r):TIME.S3.s+60*TIME.S3.r)/24-1e-9);
+    const r={lt:WIP/TH,S1:need("S1"),S2:need("S2"),S3:need("S3"),h3:3*TIME.S1.s+60*TIME.S1.r};
+    let pts=0;if(Math.abs(a.lt-r.lt)<=Math.max(.05,.05*r.lt))pts+=4;["S1","S2","S3"].forEach(s=>{if(a[s]===r[s])pts+=2;});if(Math.abs(a.h3-r.h3)<.02)pts+=2;
+    G.check={answers:a,correct:r,pts,max:12};log("checkpoint",G.check,"day100");
+    modal(`<h2>Checkpoint saved</h2><p>You scored <b>${pts} of 12</b>.</p><p class="small">Little's Law: lead time = WIP ÷ throughput = ${WIP.toFixed(2)} ÷ ${TH.toFixed(2)} = <b>${r.lt.toFixed(2)} days</b>. Machines needed at ${peak}/day: S1 ${r.S1}, S2 ${r.S2}, S3 ${r.S3}. Three lots need ${r.h3.toFixed(2)} S1 hours per order.</p>`)
+     .then(()=>{G.phase=3;G.stopAt=LOCK_DAY;game();});
+  };
+}
+async function debrief(){
+  const st=G.st;$("#app").innerHTML=steps(5)+`<div class="card"><h2>Scoring your lab . running benchmarks…</h2></div>`;
+  await new Promise(r=>setTimeout(r,50));
+  const b=benchmark(G.sc),base=doNothing(G.sc);
+  const frac=Math.max(0,Math.min(1,(st.cash-base)/((b.cash-base)||1)));const pts=Math.round(60*frac);
+  const D=st.days;
+  $("#app").innerHTML=steps(5)+`<div class="grid g4" style="margin-bottom:16px">
+   <div class="kpi good"><div class="l">Your cash day 300</div><div class="v">${fm.$(st.cash)}</div></div>
+   <div class="kpi"><div class="l">Do nothing</div><div class="v">${fm.$(base)}</div></div>
+   <div class="kpi blue"><div class="l">Strong benchmark</div><div class="v">${fm.$(b.cash)}</div></div>
+   <div class="kpi gold"><div class="l">Cash points</div><div class="v">${pts} / 60</div></div></div>
+  <div class="grid g2"><div class="card"><h3>Lead time</h3><canvas class="chart" id="c1"></canvas></div><div class="card"><h3>Utilization</h3><canvas class="chart" id="c2"></canvas><div class="legend" id="l2"></div></div></div>
+  <div class="card" style="margin-top:16px"><h2>Debrief (graded by your instructor)</h2>
+  ${[["d1","Which station was your bottleneck, and when? Show it with utilization or queue data."],["d2","How did lot size affect your lead time and your capacity? Use numbers."],
+     ["d3","Pick one day after day 100 and check Little's Law with your own data (WIP, throughput, lead time)."],["d4","What would you do differently, especially around the day 250 lock?"]]
+     .map(([id,t])=>`<div class="q"><div class="qt">${t}</div><textarea id="${id}" rows="3"></textarea></div>`).join("")}
+  <div class="row" style="justify-content:flex-end"><button class="gold" id="fin">Submit simulation</button></div></div>`;
+  chart($("#c1"),{series:[{name:"Lead time",data:D.map(d=>d.lt)}],x:D.map(d=>d.day),vlines:[{x:START_DAY,label:"start"},{x:LOCK_DAY,label:"lock",color:"#c62828"}]});
+  chart($("#c2"),{series:["S1","S2","S3"].map(s=>({name:s,data:D.map(d=>d.util[s])})),x:D.map(d=>d.day),ymin:0,ymax:1.05,legendEl:$("#l2")});
+  $("#fin").onclick=async()=>{
+    const ans={};let ok=true;["d1","d2","d3","d4"].forEach(k=>{ans[k]=$("#"+k).value.trim();if(ans[k].length<30)ok=false;});
+    if(!ok){toast("Write at least a full sentence for each question.");return;}
+    $("#fin").disabled=true;const auto=pts+(G.check?G.check.pts:0);
+    const saved=await Core.finish({score:auto,scoreDetail:{cashPoints:pts,checkpoint:G.check?G.check.pts:0,maxAuto:72,debriefMax:28},cash:st.cash,benchmark:b,doNothing:base,debrief:ans,
+      days:D.map(d=>[d.day,d.arr,d.comp,d.lt==null?null:+d.lt.toFixed(3),Math.round(d.rev),+d.util.S1.toFixed(3),+d.util.S2.toFixed(3),+d.util.S3.toFixed(3),+d.wip.toFixed(2),d.kits,d.m.S1,d.m.S2,d.m.S3,Math.round(d.cash)]),
+      daysColumns:"day,arrivals,completed,avgLeadTime,revenue,utilS1,utilS2,utilS3,avgWIP,kits,mS1,mS2,mS3,cash"});
+    modal(`<h2>Submitted</h2><p>Auto score <b>${auto} of 72</b>. Your debrief (28 points) is graded by your instructor.</p><p class="small">${saved?"Your results were sent.":"Saved in this browser. Keep this tab open until the dot by your name turns green."}</p>`);
+  };
+}
+</script></body></html>
