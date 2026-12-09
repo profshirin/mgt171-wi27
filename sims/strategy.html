@@ -140,29 +140,66 @@ let G={};
 function steps(on){const L=["Briefing","Checkpoint","Quarters 1 to 8","Debrief"];
   return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
 function briefing(){
+  const seg=SEG.map(k=>`<tr><td>${SEGNAME[k]}</td><td style="text-align:left">${{value:"Students and budget shoppers. Price comes first.",premium:"Buyers who want fabric and fit to last. Quality comes first.",fast:"Trend chasers. They want the new style now. Delivery and flexibility matter most.",custom:"Clubs, teams and companies ordering custom gear. Flexibility comes first."}[k]}</td><td>${SEGP[k].a}</td><td>${SEGP[k].q}</td><td>${SEGP[k].f}</td><td>${SEGP[k].d}</td></tr>`).join("");
   $("#app").innerHTML=steps(0)+`
-  <div class="hero"><h1>Triton Outfitters</h1><p>You just took over a San Diego apparel brand. You have $3M in cash, a batch plant with 20,000 units a quarter of capacity, and three rivals. The market follows a product life cycle over the next 8 quarters. Your job is to earn the most total profit.</p></div>
+  <div class="hero"><h1>Triton Outfitters</h1><p>Triton Outfitters makes performance hoodies and tees in San Diego. The founder just hired you as VP of Operations. You start with <b>$3M in cash</b>, one <b>batch</b> plant in San Diego with <b>20,000 units a quarter</b> of capacity, and three rivals. Over the next <b>8 quarters</b> the market grows, matures and then declines. Your goal is the highest <b>total profit</b> over all 8 quarters.</p></div>
+
   <div class="grid g2">
-  <div class="card"><h2>What you decide each quarter</h2>
-   <ul><li><b>Price</b> per unit.</li><li><b>Process</b> . job shop, batch, assembly line or continuous flow. Each step you move costs ${fm.$(SWITCH)} to retool.</li>
-   <li><b>Where you make it</b> . San Diego, Tijuana or Vietnam, in any mix.</li>
-   <li><b>Capacity change</b> . new capacity costs ${fm.$(CAPEX)} per unit of quarterly capacity and arrives next quarter. Cutting capacity returns 30% of that.</li>
-   <li><b>Quality investment</b> . builds quality capability that slowly fades (15% a quarter).</li>
-   <li><b>Your target order winner</b> . what you are trying to be great at.</li></ul></div>
-  <div class="card gold"><h2>How buyers choose</h2>
-   <p>Four segments weigh price, quality, flexibility and delivery speed differently. Each buyer picks the brand with the best mix for them, or buys nothing. Segment sizes shift as the market grows, matures and declines.</p>
+  <div class="card"><h2>How a quarter works</h2>
+   <ol><li>Read the <b>news</b>. Shocks like tariffs or a shipping crisis can hit.</li>
+   <li>Read the <b>market research</b>. It shows how big each buyer segment will be and what rivals offer.</li>
+   <li>Make your <b>decisions</b>. The preview shows your scores and your cost per unit before you lock in.</li>
+   <li>See your <b>results</b>. Demand comes from how buyers rate you against rivals. You can only sell what your capacity allows.</li></ol>
+   <div class="note">You cannot be the best at everything. Low cost, high quality, flexibility and fast delivery pull against each other. Pick what you want to win on and build your operation around it. That is the heart of chapter 1.</div></div>
+
+  <div class="card gold"><h2>Your decisions</h2>
+   <ul><li><b>Price</b> per unit, $20 to $140.</li>
+   <li><b>Process</b>. Job shop, batch, assembly line or continuous flow. Moving one step costs ${fm.$(SWITCH)} to retool, two steps cost twice that.</li>
+   <li><b>Where you make it</b>. Any mix of San Diego, Tijuana and Vietnam that adds to 100%.</li>
+   <li><b>Capacity change</b>. New capacity costs ${fm.$(CAPEX)} per unit of quarterly capacity and <b>arrives next quarter</b>. Cutting capacity returns 30% of that.</li>
+   <li><b>Quality investment</b>. Builds quality capability. It fades 15% each quarter, so you must keep investing.</li>
+   <li><b>Target order winner</b> and one sentence on why. This is graded in the debrief.</li></ul></div></div>
+
+  <div class="card" style="margin-top:16px"><h2>Who buys and what they care about</h2>
+   <p>Each segment gives every brand a score. A higher price lowers the score. Higher quality, flexibility and delivery scores raise it. Buyers pick the brand with the best score for them, and some buy nothing if no brand is good enough.</p>
+   <table class="t"><tr><th>Segment</th><th style="text-align:left">Who they are</th><th>Price weight</th><th>Quality weight</th><th>Flex weight</th><th>Delivery weight</th></tr>${seg}</table>
+   <p class="small muted">Example. For value seekers, cutting price by $10 is worth 10 × 0.10 = 1.0 point. Raising quality from 5 to 7 is worth only 2 × 0.12 = 0.24 points. Premium buyers see it the other way. Buyers also get more price sensitive as the market matures.</p></div>
+
+  <div class="grid g2" style="margin-top:16px">
+  <div class="card"><h2>Where your scores come from</h2>
+   <table class="t"><tr><th>Score (0 to 10)</th><th style="text-align:left">Goes up with</th><th style="text-align:left">Goes down with</th></tr>
+   <tr><td>Quality</td><td style="text-align:left">Quality investment over time</td><td style="text-align:left">Making more in Tijuana and Vietnam</td></tr>
+   <tr><td>Flexibility</td><td style="text-align:left">Job shop and batch processes, making close to home</td><td style="text-align:left">Lines and continuous flow</td></tr>
+   <tr><td>Delivery</td><td style="text-align:left">Short lead time, some spare capacity</td><td style="text-align:left">Far away plants, job shop lead time, last quarter's stockouts</td></tr></table>
+   <h3 style="margin-top:14px">Product life cycle</h3>
+   <table class="t"><tr><th>Quarters</th><th style="text-align:left">Stage</th><th style="text-align:left">What changes</th></tr>
+   <tr><td>1 to 2</td><td style="text-align:left">Introduction</td><td style="text-align:left">Small market. Custom and premium buyers are a big share.</td></tr>
+   <tr><td>3 to 4</td><td style="text-align:left">Growth</td><td style="text-align:left">Demand climbs fast. Capacity gets tight.</td></tr>
+   <tr><td>5 to 6</td><td style="text-align:left">Maturity</td><td style="text-align:left">Biggest market. Value seekers grow. Rivals cut prices.</td></tr>
+   <tr><td>7 to 8</td><td style="text-align:left">Decline</td><td style="text-align:left">Demand falls. Extra capacity becomes a cost.</td></tr></table></div>
+
+  <div class="card gold"><h2>Your costs</h2>
+   <p><b>Cost per unit</b> = material ${fm.$(MAT)} + labor + freight + tariff (if any) + variable overhead</p>
+   <p><b>Labor per unit</b> = wage per hour ÷ units per labor hour × the process labor multiplier</p>
    <table class="t"><tr><th>Location</th><th>Wage per hour</th><th>Units per labor hour</th><th>Freight per unit</th><th>Lead time</th></tr>
    ${Object.values(LOC).map(l=>`<tr><td>${l.name}</td><td>${fm.$(l.wage,2)}</td><td>${l.prod}</td><td>${fm.$(l.frt,2)}</td><td>${l.lt} wk</td></tr>`).join("")}</table>
-   <table class="t" style="margin-top:10px"><tr><th>Process</th><th>Labor multiplier</th><th>Fixed cost per quarter</th><th>Variable overhead per unit</th><th>Flexibility</th><th>Extra lead time</th></tr>
-   ${PORDER.map(k=>{const p=PROC[k];return `<tr><td>${p.name}</td><td>${p.lab}</td><td>${fm.$(p.fix)}</td><td>${fm.$(p.voh,2)}</td><td>${p.flex}/10</td><td>${p.lt} wk</td></tr>`}).join("")}</table>
-   <p class="small muted">Material is ${fm.$(MAT)} per unit. Holding capacity costs ${fm.$(CAPHOLD,2)} per unit per quarter. Negative cash pays 2.5% interest per quarter. Global shocks can happen. Read the news each quarter.</p></div></div>
+   <table class="t" style="margin-top:10px"><tr><th>Process</th><th>Labor multiplier</th><th>Fixed cost per quarter</th><th>Variable overhead per unit</th><th>Flexibility</th><th>Extra lead time</th><th>Works well up to</th></tr>
+   ${PORDER.map(k=>{const p=PROC[k];return `<tr><td>${p.name}</td><td>${p.lab}</td><td>${fm.$(p.fix)}</td><td>${fm.$(p.voh,2)}</td><td>${p.flex}/10</td><td>${p.lt} wk</td><td>${p.max>1e8?"any volume":fm.n(p.max)+" units"}</td></tr>`}).join("")}</table>
+   <p class="small muted">Running a process above its range drives labor and overhead up, the way a job shop chokes on mass production. Each quarter you also pay ${fm.$(CAPHOLD,2)} per unit of capacity you hold. Negative cash pays 2.5% interest per quarter.</p></div></div>
+
+  <div class="card" style="margin-top:16px"><h2>Tips from chapter 1</h2><ul>
+   <li><b>Order winners and qualifiers.</b> Win on one or two priorities and be good enough on the rest.</li>
+   <li><b>Product process matrix.</b> Low volume and high variety fit a job shop or batch. High volume and standard products fit a line.</li>
+   <li><b>Cheap wages are not cheap labor.</b> Divide the wage by productivity, then add freight and lead time.</li>
+   <li><b>Capacity takes a quarter to arrive.</b> Plan for next quarter's demand, not this one's.</li></ul>
+   <p><b>Scoring.</b> Profit compared with a do nothing plan and a strong benchmark, 60 points. Checkpoint, 12 points. Debrief, 28 points, graded by your instructor.</p></div>
   <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="gold" id="go">Go to checkpoint</button></div>`;
   $("#go").onclick=checkpoint;
 }
 function checkpoint(){
   $("#app").innerHTML=steps(1)+`<div class="card"><h2>Checkpoint . labor cost per unit</h2>
-  <p>Before you choose a location, find the <b>labor cost per unit</b> in each location if you run an <b>assembly line</b> (labor multiplier 1.0). Use the table from the briefing. Round to 2 decimals. This is graded.</p>
-  <table class="t" style="max-width:520px"><tr><th>Location</th><th>Wage</th><th>Units per labor hour</th></tr>${Object.values(LOC).map(l=>`<tr><td>${l.name}</td><td>${fm.$(l.wage,2)}</td><td>${l.prod}</td></tr>`).join("")}</table>
+  <p>Before you choose a location, find the <b>labor cost per unit</b> in each location if you run an <b>assembly line</b> (labor multiplier 1.0). Use the table below. Round to 2 decimals. This is graded.</p>
+  <table class="t" style="max-width:680px"><tr><th>Location</th><th>Wage per hour</th><th>Units per labor hour</th><th>Freight per unit</th><th>Lead time</th></tr>${Object.values(LOC).map(l=>`<tr><td>${l.name}</td><td>${fm.$(l.wage,2)}</td><td>${l.prod}</td><td>${fm.$(l.frt,2)}</td><td>${l.lt} wk</td></tr>`).join("")}</table>
   <div class="grid g3" style="margin-top:12px">${Object.keys(LOC).map(k=>`<div><label>${LOC[k].name} labor cost per unit ($)</label><input type="number" step="0.01" id="c_${k}"></div>`).join("")}</div>
   <label style="margin-top:12px">Which location has the lowest <b>total</b> cost per unit (labor plus freight) on a line?</label>
   <select id="c_low"><option value="">Choose</option>${Object.keys(LOC).map(k=>`<option value="${k}">${LOC[k].name}</option>`).join("")}</select>

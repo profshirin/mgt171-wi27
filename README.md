@@ -30,8 +30,17 @@ Open `config.js` and paste the URL between the quotes after `SHEET_URL`. Change 
 
 To change anything later, edit the file on GitHub and commit. Pages updates in about a minute.
 
+## Time windows
+Each simulation opens and closes on the times in `schedule.json` (San Diego time, `YYYY-MM-DD HH:MM`, 24 hour clock). Leave both blank to keep a simulation always open.
+
+* Before it opens, students see a countdown and cannot sign in. After it closes, they cannot start.
+* Students who already started get a 10 minute warning, then `graceMinutes` extra minutes to submit, then the page locks. Everything they did is already saved.
+* The time comes from GitHub's server clock, so changing a laptop clock does not help.
+* The sheet stamps every row with the server time and a Window column (ok, grace, BEFORE OPEN, AFTER CLOSE), because a determined student could bypass any check that runs in the browser.
+* To test outside the window, add `?preview=` plus the `previewKey` from `schedule.json` to a simulation link, for example `sims/strategy.html?preview=shirin-preview`. Preview attempts are marked "preview" in the Summary tab. Anyone can read `schedule.json`, so this key only keeps honest students out.
+
 ## What gets saved
-Every simulation writes to its own tab (strategy, process, quality, forecasting, inventory, beergame). Each row has the time, PID, name, section, attempt number, session id, event and full data as JSON. Saved events include
+Every simulation writes to its own tab (strategy, process, quality, forecasting, inventory, beergame). Each row has the time, student ID, name, section, attempt number, session id, event and full data as JSON. Saved events include
 
 * sign in with browser and screen details
 * the student's scenario (hidden events, demand parameters)
@@ -45,12 +54,12 @@ A **Summary** tab gets one row per finished attempt with the auto score, the sco
 If the network drops, rows wait in the browser and resend on their own. The dot next to the student's name is green when everything is saved.
 
 ## Scoring
-Each simulation has 72 auto scored points plus 28 points of written debrief that you grade, for 100 in total. Auto points come from hand calculation checkpoints and from performance compared with a "do nothing" policy and a strong benchmark run on the same random scenario. Students do not all get the same numbers, because every scenario is generated from the PID and the attempt number.
+Each simulation has 72 auto scored points plus 28 points of written debrief that you grade, for 100 in total. Auto points come from hand calculation checkpoints and from performance compared with a "do nothing" policy and a strong benchmark run on the same random scenario. Students do not all get the same numbers, because every scenario is generated from the student ID and the attempt number.
 
 Attempts are counted per browser. A student who clears their browser or switches devices starts a new attempt, but every attempt shows in the sheet with its own session id. Grade the first finished attempt if you want one shot.
 
 ## AI and integrity
-Text selection, copy, cut, right click, printing and common shortcuts are blocked. Paste is blocked in written answers. Leaving the tab is logged with time away, and a faint name and PID watermark covers the page. No web page can stop a phone photo, so the strongest protections are the per student scenarios, the hand calculation checkpoints and the debriefs that must cite the student's own numbers.
+Text selection, copy, cut, right click, printing and common shortcuts are blocked. Paste is blocked in written answers. Leaving the tab is logged with time away, and a faint name and student ID watermark covers the page. No web page can stop a phone photo, so the strongest protections are the per student scenarios, the hand calculation checkpoints and the debriefs that must cite the student's own numbers.
 
 ## Testing yourself
-Open any sim, sign in with a test PID such as A00000000 and the class code, play it through, and check that rows appear in your sheet.
+Open any sim, sign in with a test student ID such as 200000000 and the class code, play it through, and check that rows appear in your sheet.

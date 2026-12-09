@@ -1,0 +1,31 @@
+{
+  "_help": "Times are San Diego time, written as YYYY-MM-DD HH:MM in 24 hour time. Leave open and close as empty strings to keep a simulation always open. graceMinutes lets students who already started finish after the close time.",
+  "graceMinutes": 10,
+  "previewKey": "shirin-preview",
+  "sims": {
+    "strategy": {
+      "open": "2027-01-07 08:00",
+      "close": "2027-01-13 23:59"
+    },
+    "process": {
+      "open": "2027-01-19 08:00",
+      "close": "2027-01-25 23:59"
+    },
+    "quality": {
+      "open": "2027-01-28 08:00",
+      "close": "2027-01-31 23:59"
+    },
+    "forecasting": {
+      "open": "2027-02-11 08:00",
+      "close": "2027-02-17 23:59"
+    },
+    "inventory": {
+      "open": "2027-02-25 08:00",
+      "close": "2027-03-03 23:59"
+    },
+    "beergame": {
+      "open": "2027-03-08 08:00",
+      "close": "2027-03-12 23:59"
+    }
+  }
+}
