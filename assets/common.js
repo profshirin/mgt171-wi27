@@ -179,17 +179,17 @@ function remoteStatus(pid,sim){
   });
 }
 /* ---------- grading: generous and fully automatic ---------- */
-// completion 20, performance 40 (80% of the way to the benchmark earns all 40), checkpoints 25 (90% earns all 25), quiz 15
+// completion 20, performance 40 (50% of the way to the benchmark earns all 40), checkpoints 25 (90% earns all 25), quiz 15
 function grade(p){
   const c=x=>Math.max(0,Math.min(1,isFinite(x)?x:0));
-  const perf=Math.round(40*c(c(p.perf)/0.8)),check=Math.round(25*c(c(p.check)/0.9)),quiz=Math.round(15*c(p.quiz));
+  const perf=Math.round(40*c(c(p.perf)/0.5)),check=Math.round(25*c(c(p.check)/0.9)),quiz=Math.round(15*c(p.quiz));
   return {score:20+perf+check+quiz,parts:{completion:20,performance:perf,checkpoints:check,quiz},raw:{perf:p.perf,check:p.check,quiz:p.quiz}};
 }
 function gradingBox(){
   return `<div class="card gold" style="margin-top:16px"><h2>How you are graded</h2>
    <div class="grid g4"><div class="kpi good"><div class="l">Finish it</div><div class="v">20 pts</div></div>
    <div class="kpi"><div class="l">Performance</div><div class="v">40 pts</div></div><div class="kpi blue"><div class="l">Checkpoints</div><div class="v">25 pts</div></div><div class="kpi"><div class="l">Short quiz</div><div class="v">15 pts</div></div></div>
-   <ul style="margin-bottom:0"><li><b>Grading is generous.</b> Just finishing earns 20 points. You do not need to match the benchmark. Getting 80% of the way from a do nothing plan to the benchmark earns all 40 performance points, and 90% right on the checkpoints earns all 25.</li>
+   <ul style="margin-bottom:0"><li><b>Grading is generous.</b> Just finishing earns 20 points. You do not need to match the benchmark. Getting halfway from a do nothing plan to the benchmark earns all 40 performance points, and 90% right on the checkpoints earns all 25.</li>
    <li><b>You get ${MAX_ATTEMPTS} attempts and your best score counts.</b> Each attempt has new numbers. Closing or refreshing the page uses up the attempt, so finish in one sitting.</li>
    <li><b>Hints are free.</b> Open any 💡 hint. It never costs points.</li>
    <li>Everything is graded automatically and saved for your instructor.</li></ul></div>`;

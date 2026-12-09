@@ -55,7 +55,7 @@ A **Summary** tab gets one row per finished attempt with the auto score, the sco
 If the network drops, rows wait in the browser and resend on their own. The dot next to the student's name is green when everything is saved.
 
 ## Scoring
-Every simulation is graded automatically out of 100. Finishing earns 20. Performance against a do nothing plan and a strong benchmark earns up to 40, and 80% of the way to the benchmark earns all 40. Hand calculation checkpoints earn up to 25, and 90% right earns all 25. A three question quiz earns 15. Hints are free.
+Every simulation is graded automatically out of 100. Finishing earns 20. Performance against a do nothing plan and a strong benchmark earns up to 40, and getting halfway to the benchmark earns all 40. Hand calculation checkpoints earn up to 25, and 90% right earns all 25. A three question quiz earns 15. Hints are free.
 
 Students get 3 attempts per simulation and the best score counts. The **Grades** tab shows each student's best score and attempts used for every simulation. Attempts are counted in the sheet by student ID, so a new browser does not reset them. Closing or refreshing the page uses up the attempt.
 
