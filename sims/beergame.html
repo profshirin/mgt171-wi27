@@ -60,7 +60,7 @@ const variance=a=>{const m=a.reduce((x,y)=>x+y,0)/a.length;return a.reduce((x,y)
 const {F:fm,$,chart,log,modal,toast}=Core;
 let G={round:1,res:{},pts:{}};
 (async()=>{
-  const ctx=await Core.init("beergame","Sim 6 · Triton Beer Game");
+  const ctx=await Core.init("beergame","Sim 7 · Triton Beer Game");
   G.sc=scenario(ctx.rng);G.role=G.sc.role;
   log("scenario",{role:ROLES[G.role],d1:G.sc.d1,d2:G.sc.d2});
   briefing();

@@ -56,7 +56,7 @@ const DRULES={FCFS:(q)=>q.slice().sort((a,b)=>a.r-b.r)[0],SPT:(q)=>q.slice().sor
 const {F:fm,$,log,modal,toast}=Core;
 let G={pts:{}};
 (async()=>{
-  const ctx=await Core.init("scheduling","Sim 7 · Scripps Print and Bind");
+  const ctx=await Core.init("scheduling","Sim 6 · Scripps Print and Bind");
   G.sc=scenario(ctx.rng);log("scenario",G.sc);briefing();
 })();
 function steps(on){const L=["Briefing","Checkpoint","Day 1","Day 2","Two machines","Live dispatch","Results and quiz"];return `<div class="steps">${L.map((s,i)=>`<span class="${i<on?"done":i===on?"on":""}">${s}</span>`).join("")}</div>`;}
